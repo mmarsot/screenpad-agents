@@ -45,7 +45,7 @@ def cmd_run(args):
     config = load(args.config)
     herdr, firstmate = clients(config)
     nomistakes = NoMistakes(config.runs.command) if config.runs is not None else None
-    forge = Forge(config.runs.gh) if config.runs is not None else None
+    forge = Forge() if config.runs is not None else None
     app = App(config, herdr, firstmate, socket_path(), nomistakes=nomistakes, forge=forge)
     signal.signal(signal.SIGTERM, lambda *_: app.stop())
     try:
@@ -71,7 +71,7 @@ def cmd_show(args, ssh_run=subprocess.run):
             fleet.set_bearings(None, str(e))
     watch = None
     if config.runs is not None:
-        forge = Forge(config.runs.gh)
+        forge = Forge()
         remotes = build(config.runs, None, run=ssh_run, forge=forge)
         watch = RunsWatch(config.runs, NoMistakes(config.runs.command), config.home, None, remotes=remotes, forge=forge)
         try:

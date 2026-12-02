@@ -43,8 +43,6 @@ ConfigError naming it.
   firstmate = true             # also firstmate's projects and task copies
                                # (only with [firstmate]; true by default)
   command = "no-mistakes"      # or a list: a wrapper and its arguments
-  gh = "gh"                    # or a list: reads whether a failed run's pull
-                               # request is merged or closed already
   poll = 20                    # seconds between reads while a run is active
   idle = 120                   # seconds between reads while none is
   watch_command = "/path/to/watch {run}"
@@ -152,25 +150,14 @@ class Usage:
 class Runs:
     """[runs]: the repo directories to watch, whether firstmate's projects
     and task copies are watched too, no-mistakes' command and the two
-    intervals, the command that opens a live view of a run (watch, with its
-    {run} word; None: no Watch button) and gh's command, which tells a
-    failed run whose pull request is already over."""
+    intervals, and the command that opens a live view of a run (watch,
+    with its {run} word; None: no Watch button)."""
 
-    __slots__ = ("command", "firstmate", "gh", "idle", "poll", "remotes", "repos", "watch")
+    __slots__ = ("command", "firstmate", "idle", "poll", "remotes", "repos", "watch")
 
-    def __init__(
-        self,
-        repos=(),
-        firstmate=False,
-        command=("no-mistakes",),
-        poll=RUNS_POLL,
-        idle=RUNS_IDLE,
-        watch=None,
-        gh=("gh",),
-    ):
+    def __init__(self, repos=(), firstmate=False, command=("no-mistakes",), poll=RUNS_POLL, idle=RUNS_IDLE, watch=None):
         self.repos, self.firstmate, self.command = list(repos), firstmate, list(command)
         self.poll, self.idle, self.watch = poll, idle, list(watch) if watch else None
-        self.gh = list(gh)
         self.remotes: list = []
 
 
@@ -271,7 +258,7 @@ def _review(path, value):
 
 
 def _runs(path, table, firstmate):
-    keys = {"repos", "firstmate", "command", "gh", "poll", "idle", "watch_command", "remote"}
+    keys = {"repos", "firstmate", "command", "poll", "idle", "watch_command", "remote"}
     _known(path, table, keys, "key in [runs]")
     repos = table.get("repos", [])
     if not isinstance(repos, list) or not all(isinstance(r, str) and os.path.isabs(r) for r in repos):
@@ -287,7 +274,6 @@ def _runs(path, table, firstmate):
     if not repos and not discover and not remotes:
         raise ConfigError("%s: [runs] has no repos, and no [firstmate] to find projects in" % path)
     command = _command(path, table.get("command", "no-mistakes"), "[runs] command", "no-mistakes")
-    gh = _command(path, table.get("gh", "gh"), "[runs] gh", "gh")
     poll = _seconds(path, table, "runs", RUNS_POLL, RUNS_POLL_RANGE)
     idle = _seconds(path, table, "runs", RUNS_IDLE, RUNS_IDLE_RANGE, key="idle")
     if idle < poll:
@@ -297,7 +283,7 @@ def _runs(path, table, firstmate):
         watch = _command(path, table["watch_command"], "[runs] watch_command", "/path/to/watch")
         if not any(RUN_PLACEHOLDER in word for word in watch):
             raise ConfigError("%s: [runs] watch_command must hold {run}, where the run id goes" % path)
-    runs = Runs(list(dict.fromkeys(os.path.normpath(r) for r in repos)), discover, command, poll, idle, watch, gh)
+    runs = Runs(list(dict.fromkeys(os.path.normpath(r) for r in repos)), discover, command, poll, idle, watch)
     runs.remotes = remotes
     return runs
 
