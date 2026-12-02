@@ -11,10 +11,11 @@ pr_url accepts (a pull request on the forge, nothing else); gh answers
 on the loop. A pull request that cannot be read (gh missing or not signed
 in, the forge down, a timeout) is simply not settled: the run still needs
 you, as before. A merged or closed pull request stays so and is remembered;
-any other answer, or none, is asked again after RECHECK seconds, and a
-failure leaves the forge unasked for RECHECK seconds (only remembered
-answers are given meanwhile) so a dead forge costs one timeout per RECHECK,
-not one per pull request.
+any other answer, or none, is asked again after RECHECK seconds. When gh
+cannot run or gives no answer in time (ForgeDown), the forge is left unasked
+for RECHECK seconds (only remembered answers are given meanwhile) so a dead
+forge costs one timeout per RECHECK, not one per pull request; gh refusing
+one pull request (a deleted repo, no access) leaves only that one unread.
 """
 
 import json
@@ -34,6 +35,10 @@ MAX_KNOWN = 512
 
 class ForgeError(Exception):
     pass
+
+
+class ForgeDown(ForgeError):
+    """gh could not run, or gave no answer in time."""
 
 
 class Forge:
@@ -58,10 +63,12 @@ class Forge:
             else:
                 try:
                     state = self.state(url)
-                except ForgeError:
+                except ForgeDown:
                     state = None
                     with self._lock:
                         self._down_until = self.clock() + RECHECK
+                except ForgeError:
+                    state = None
                 with self._lock:
                     if len(self._known) >= MAX_KNOWN:
                         self._known.clear()
@@ -76,16 +83,17 @@ class Forge:
 
     def state(self, url):
         """The pull request's state as the forge says it (OPEN, MERGED or
-        CLOSED); ForgeError when it cannot be read."""
+        CLOSED); ForgeError when it cannot be read, ForgeDown when gh could
+        not run or gave no answer in time."""
         if not pr_url(url):
             raise ForgeError("not a pull request on %s: %r" % (FORGE, url))
         argv = self.command + ["pr", "view", url, "--json", "state"]
         try:
             done = self._run(argv, capture_output=True, text=True, timeout=self.timeout, stdin=subprocess.DEVNULL)
         except OSError as e:
-            raise ForgeError("%s: %s" % (self.command[0], e.strerror))
+            raise ForgeDown("%s: %s" % (self.command[0], e.strerror))
         except subprocess.TimeoutExpired:
-            raise ForgeError("%s gave no answer in %g s" % (self.command[0], self.timeout))
+            raise ForgeDown("%s gave no answer in %g s" % (self.command[0], self.timeout))
         if done.returncode != 0:
             why = (done.stderr or done.stdout or "").strip().splitlines()
             raise ForgeError("%s pr view: %s" % (self.command[0], why[-1] if why else "exit %d" % done.returncode))

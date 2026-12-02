@@ -111,19 +111,27 @@ class ForgeTests(unittest.TestCase):
 
     def test_a_dead_forge_costs_one_call_per_recheck_however_many_reads(self):
         third = "https://github.com/o/r/pull/52"
-        forge = self.forge({PR: (1, "", "down"), OTHER: "MERGED", third: "MERGED"})
-        for _ in range(5):
-            self.assertEqual(forge.settled([PR, OTHER, third]), set())
-            self.clock.now += RECHECK / 10
-        self.assertEqual(len(self.gh.calls), 1)
-        # Once RECHECK has passed the forge, back up, is asked again.
-        self.clock.now += RECHECK
-        self.gh.states[PR] = "OPEN"
-        self.assertEqual(forge.settled([PR, OTHER, third]), {OTHER, third})
-        self.assertEqual([c[3] for c in self.gh.calls], [PR, PR, OTHER, third])
+        for down in (subprocess.TimeoutExpired("gh", 10), FileNotFoundError(2, "No such file or directory")):
+            with self.subTest(type(down).__name__):
+                forge = self.forge({PR: down, OTHER: "MERGED", third: "MERGED"})
+                for _ in range(5):
+                    self.assertEqual(forge.settled([PR, OTHER, third]), set())
+                    self.clock.now += RECHECK / 10
+                self.assertEqual(len(self.gh.calls), 1)
+                # Once RECHECK has passed the forge, back up, is asked again.
+                self.clock.now += RECHECK
+                self.gh.states[PR] = "OPEN"
+                self.assertEqual(forge.settled([PR, OTHER, third]), {OTHER, third})
+                self.assertEqual([c[3] for c in self.gh.calls], [PR, PR, OTHER, third])
+
+    def test_a_pull_request_gh_refuses_does_not_keep_the_others_unread(self):
+        forge = self.forge({PR: (1, "", "GraphQL: Could not resolve to a Repository"), OTHER: "MERGED"})
+        self.assertEqual(forge.settled([PR, OTHER]), {OTHER})
+        self.assertEqual(forge.settled([PR, OTHER]), {OTHER})
+        self.assertEqual([c[3] for c in self.gh.calls], [PR, OTHER])
 
     def test_remembered_answers_are_still_given_while_the_forge_is_down(self):
-        forge = self.forge({PR: "MERGED", OTHER: (1, "", "down")})
+        forge = self.forge({PR: "MERGED", OTHER: subprocess.TimeoutExpired("gh", 10)})
         self.assertEqual(forge.settled([PR]), {PR})
         self.assertEqual(forge.settled([OTHER, PR]), {PR})
         self.assertEqual([c[3] for c in self.gh.calls], [PR, OTHER])
