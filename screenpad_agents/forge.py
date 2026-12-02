@@ -12,8 +12,9 @@ on the loop. A pull request that cannot be read (gh missing or not signed
 in, the forge down, a timeout) is simply not settled: the run still needs
 you, as before. A merged or closed pull request stays so and is remembered;
 any other answer, or none, is asked again after RECHECK seconds, and a
-failure ends that read at once so a dead forge costs one timeout, not one per
-pull request.
+failure leaves the forge unasked for RECHECK seconds (only remembered
+answers are given meanwhile) so a dead forge costs one timeout per RECHECK,
+not one per pull request.
 """
 
 import json
@@ -42,22 +43,25 @@ class Forge:
         self.command, self._run, self.clock, self.timeout = list(command), run, clock, timeout
         self._known: dict = {}  # url: (state or None, when it was read)
         self._lock = threading.Lock()  # this machine's thread and each remote's share one
+        self._down_until = None  # after a failure, no one asks the forge before then
 
     def settled(self, urls):
         """The URLs among urls whose pull request is merged or closed."""
-        out, broken = set(), False
+        out = set()
         for url in dict.fromkeys(u for u in urls if pr_url(u)):
             with self._lock:
                 known = self._known.get(url)
             if known is not None and (known[0] in SETTLED or self.clock() - known[1] < RECHECK):
                 state = known[0]
-            elif broken:
+            elif self._down():
                 continue
             else:
                 try:
                     state = self.state(url)
                 except ForgeError:
-                    state, broken = None, True
+                    state = None
+                    with self._lock:
+                        self._down_until = self.clock() + RECHECK
                 with self._lock:
                     if len(self._known) >= MAX_KNOWN:
                         self._known.clear()
@@ -65,6 +69,10 @@ class Forge:
             if state in SETTLED:
                 out.add(url)
         return out
+
+    def _down(self):
+        with self._lock:
+            return self._down_until is not None and self.clock() < self._down_until
 
     def state(self, url):
         """The pull request's state as the forge says it (OPEN, MERGED or

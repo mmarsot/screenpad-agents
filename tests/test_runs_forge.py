@@ -4,18 +4,20 @@ not active. The forge client (gh, faked behind its command-runner seam: nothing
 reaches a real forge), the scan asking it, the page and tile, and the loop."""
 
 import json
+import os
 import subprocess
+import tempfile
 import unittest
 
 from agents_support import FakeFirstmate, FakeHerdr, Rig, config
 from runs_support import FakeNoMistakes, run, run_id, scan
 
 from screenpad_agents.config import Runs as RunsSettings
-from screenpad_agents.firstmate import Bearings
+from screenpad_agents.firstmate import Bearings, Review
 from screenpad_agents.fleet import Fleet
 from screenpad_agents.forge import RECHECK, Forge, ForgeError
-from screenpad_agents.nomistakes import FINISHED, Run
-from screenpad_agents.runs import READY, Runs
+from screenpad_agents.nomistakes import Run
+from screenpad_agents.runs import Runs
 from screenpad_agents.runscan import read
 
 API = "/repos/api"
@@ -107,12 +109,23 @@ class ForgeTests(unittest.TestCase):
         with self.assertRaisesRegex(ForgeError, "no answer in"):
             self.forge({PR: failures["slow"]}, timeout=1).state(PR)
 
-    def test_one_failure_ends_the_read_so_a_dead_forge_costs_one_call(self):
-        forge = self.forge({PR: (1, "", "down"), OTHER: "MERGED"})
-        self.assertEqual(forge.settled([PR, OTHER]), set())
+    def test_a_dead_forge_costs_one_call_per_recheck_however_many_reads(self):
+        third = "https://github.com/o/r/pull/52"
+        forge = self.forge({PR: (1, "", "down"), OTHER: "MERGED", third: "MERGED"})
+        for _ in range(5):
+            self.assertEqual(forge.settled([PR, OTHER, third]), set())
+            self.clock.now += RECHECK / 10
         self.assertEqual(len(self.gh.calls), 1)
-        # The next read tries the rest again, and the failed one only after RECHECK.
-        self.assertEqual(forge.settled([PR, OTHER]), {OTHER})
+        # Once RECHECK has passed the forge, back up, is asked again.
+        self.clock.now += RECHECK
+        self.gh.states[PR] = "OPEN"
+        self.assertEqual(forge.settled([PR, OTHER, third]), {OTHER, third})
+        self.assertEqual([c[3] for c in self.gh.calls], [PR, PR, OTHER, third])
+
+    def test_remembered_answers_are_still_given_while_the_forge_is_down(self):
+        forge = self.forge({PR: "MERGED", OTHER: (1, "", "down")})
+        self.assertEqual(forge.settled([PR]), {PR})
+        self.assertEqual(forge.settled([OTHER, PR]), {PR})
         self.assertEqual([c[3] for c in self.gh.calls], [PR, OTHER])
 
 
@@ -194,7 +207,6 @@ class PageTests(unittest.TestCase):
 
 class HandedOffTests(unittest.TestCase):
     def test_handed_off_is_finished_not_active(self):
-        self.assertIn("handed_off", FINISHED)
         self.assertFalse(Run(run_id(1), "fm/x", "handed_off").active)
         for status in ("running", "pending", "awaiting_approval", "fixing"):
             self.assertTrue(Run(run_id(1), "fm/x", status).active, status)
@@ -214,7 +226,18 @@ class HandedOffTests(unittest.TestCase):
         self.assertEqual(views[API][0].tone(), "neutral")
 
     def test_a_handed_off_run_leaves_a_pull_request_ready_for_the_captain(self):
-        self.assertIn("handed_off", READY)
+        copy = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, copy)
+        f = Fleet("lab", True)
+        f.set_agents([])
+        f.set_bearings(Bearings(0, False, {}, {"fix-x": copy}))
+        for status, expected in (("handed_off", Review("fix-x", "a4d609fe", PR)), ("cancelled", None)):
+            with self.subTest(status):
+                b = Runs()
+                b.set_scan(scan([(API, [run(1, "fm/x", status, PR)])], copies=[(copy, "fm/x", 1)]))
+                view = b.views(f)[API][0]
+                self.assertEqual(view.task, "fix-x")
+                self.assertEqual(view.review(), expected)
 
 
 class LoopTests(unittest.TestCase):
