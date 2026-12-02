@@ -88,6 +88,7 @@ class App:
         ssh_run=None,
         usage_run=None,
         usage_launcher=None,
+        forge=None,
     ):
         self.config, self.herdr, self.firstmate = config, herdr, firstmate
         self.socket_path, self.clock = socket_path, clock
@@ -97,8 +98,10 @@ class App:
         if config.runs is not None and nomistakes is not None:
             opens = {"opener": opener} if opener is not None else {}
             opens.update({"launcher": launcher} if launcher is not None else {})
-            remotes = build(config.runs, self._post, clock, ssh_run or subprocess.run)
-            self.runs = RunsWatch(config.runs, nomistakes, config.home, self._post, clock, remotes=remotes, **opens)
+            remotes = build(config.runs, self._post, clock, ssh_run or subprocess.run, forge)
+            self.runs = RunsWatch(
+                config.runs, nomistakes, config.home, self._post, clock, remotes=remotes, forge=forge, **opens
+            )
         self.extras = Extras(config, firstmate, self._post, self.log, self._tell, clock, usage_run, usage_launcher)
         # The touch bar takes MAX_PAGES pages from an app. With firstmate the
         # Agents page is given only with [herdr] agents_page, and then, with

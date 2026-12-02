@@ -10,8 +10,10 @@ from screenpad_app.common import ID as WIDGET_ID
 from .firstmate import HEAD, Review
 from .nomistakes import pr_url
 
+# How a finished run's status is said on the page.
+PHRASES = {"completed": "passed", "checks_passed": "checks passed", "handed_off": "handed off"}
 # A run that ended without failing, its pull request waiting for the captain.
-READY = ("completed", "checks_passed", "passed")
+READY = ("completed", "checks_passed", "passed", "handed_off")
 
 
 class Project:
@@ -58,18 +60,21 @@ class Copy:
 
 
 class Scan:
-    """One read: the projects in order, the copies, the active runs' details."""
+    """One read: the projects in order, the copies, the active runs' details,
+    and the pull requests (URLs) found merged or closed (forge.py)."""
 
-    __slots__ = ("copies", "details", "projects")
+    __slots__ = ("copies", "details", "projects", "settled")
 
-    def __init__(self, projects=(), copies=(), details=None):
+    def __init__(self, projects=(), copies=(), details=None, settled=()):
         self.projects, self.copies, self.details = list(projects), list(copies), dict(details or {})
+        self.settled = frozenset(settled)
 
     def __eq__(self, other):
-        return isinstance(other, Scan) and (self.projects, self.copies, self.details) == (
+        return isinstance(other, Scan) and (self.projects, self.copies, self.details, self.settled) == (
             other.projects,
             other.copies,
             other.details,
+            other.settled,
         )
 
     def __hash__(self):
@@ -116,7 +121,7 @@ class View:
         elif run.active:
             words = [step.status if step is not None and step.status != "running" else "running"]
         else:
-            words = [{"completed": "passed", "checks_passed": "checks passed"}.get(run.status, run.status)]
+            words = [PHRASES.get(run.status, run.status)]
         if step is not None and (run.active or run.status == "failed"):
             words.append(step.name)
         number = run.pr.rstrip("/").rpartition("/")[2] if run.pr else ""

@@ -37,8 +37,9 @@ from .common import pr_url as pr_url  # the check lives in common, firstmate.py 
 # A run id as no-mistakes prints it (a ULID), and a step name.
 RUN_ID = re.compile(r"[0-9A-Za-z]{10,64}")
 STEP = re.compile(r"[a-z][a-z0-9_-]{0,63}")
-# A run's statuses that end it; any other is a run still going.
-FINISHED = ("completed", "failed", "cancelled", "checks_passed", "passed")
+# A run's statuses that end it; any other is a run still going. handed_off:
+# every step done, the pull request handed to human reviewers.
+FINISHED = ("completed", "failed", "cancelled", "checks_passed", "passed", "handed_off")
 # What no-mistakes says in a directory it cannot watch.
 NOT_A_REPO = ("not in a git repository", "not initialized")
 # A TOON line: key, an optional [N] and {fields}, then its value if any.

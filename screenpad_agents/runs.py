@@ -102,6 +102,7 @@ class Runs:
                 [p for sc in scans for p in sc.projects],
                 [c for sc in scans for c in sc.copies],
                 {k: d for sc in scans for k, d in sc.details.items()},
+                frozenset().union(*(sc.settled for sc in scans)),
             )
         if self.card is not None and self.find(self.card.run_id) is None:
             self.card = None
@@ -148,7 +149,7 @@ class Runs:
                 first = v.newest = r.branch not in newest
                 newest.add(r.branch)
                 v.attention = r.active and v.detail is not None and v.detail.waiting
-                v.attention = v.attention or (first and r.status == "failed")
+                v.attention = v.attention or (first and r.status == "failed" and r.pr not in self.scan.settled)
                 views.append(v)
                 if r.active:
                     for key in self._keys(p, v):

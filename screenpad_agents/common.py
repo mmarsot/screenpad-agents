@@ -54,6 +54,8 @@ RUNS_POLL_RANGE = (10.0, 300.0)
 RUNS_IDLE = 120.0
 RUNS_IDLE_RANGE = (30.0, 3600.0)
 NO_MISTAKES_TIMEOUT = 15.0
+# A pull request's state is asked of the forge (forge.py) with a call this long.
+FORGE_TIMEOUT = 10.0
 # A remote machine's Runs page is read over ssh (ssh.py): connecting gives
 # up after REMOTE_CONNECT seconds, a whole call after REMOTE_TIMEOUT, and
 # the machine's firstmate reader (about 3 s) after FIRSTMATE_TIMEOUT.
