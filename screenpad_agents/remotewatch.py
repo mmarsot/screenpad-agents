@@ -45,9 +45,9 @@ MAX_STEPS_READ = 4
 
 
 class RemoteWatch:
-    def __init__(self, remote, client, settings, post, clock=time.monotonic, fm_poll=FIRSTMATE_POLL):
+    def __init__(self, remote, client, settings, post, clock=time.monotonic, fm_poll=FIRSTMATE_POLL, forge=None):
         self.remote, self.client, self.settings, self.post, self.clock = remote, client, settings, post, clock
-        self.name, self.fm_poll = remote.name, fm_poll
+        self.name, self.fm_poll, self.forge = remote.name, fm_poll, forge
         self._jobs: queue.Queue = queue.Queue()
         self._tasks: dict = {}
         self._found_at: float | None = None
@@ -101,7 +101,16 @@ class RemoteWatch:
         be reached, NoMistakesError when no project could be read."""
         r = self.remote
         clones, tasks = self._discover()
-        return read(self.client, r.repos, clones, sorted(tasks), machine=self.name, tasks=tasks, real=os.path.normpath)
+        return read(
+            self.client,
+            r.repos,
+            clones,
+            sorted(tasks),
+            machine=self.name,
+            tasks=tasks,
+            real=os.path.normpath,
+            forge=self.forge,
+        )
 
     def _discover(self):
         """(the machine's clones, {worktree: task id}): the clones every
@@ -152,10 +161,11 @@ class RemoteWatch:
         return [word.replace(COMMAND_PLACEHOLDER, shlex.quote(line)) for word in r.terminal]
 
 
-def build(settings, post, clock=time.monotonic, run=subprocess.run):
+def build(settings, post, clock=time.monotonic, run=subprocess.run, forge=None):
     """{name: RemoteWatch} for the [[runs.remote]] machines of settings;
-    run is subprocess.run (tests pass a stand-in that fakes ssh)."""
+    run is subprocess.run (tests pass a stand-in that fakes ssh); forge is
+    the one (forge.Forge) every machine's pull requests are asked of."""
     return {
-        r.name: RemoteWatch(r, ssh.RemoteNoMistakes(ssh.Ssh(r.ssh, run), r.command), settings, post, clock)
+        r.name: RemoteWatch(r, ssh.RemoteNoMistakes(ssh.Ssh(r.ssh, run), r.command), settings, post, clock, forge=forge)
         for r in settings.remotes
     }

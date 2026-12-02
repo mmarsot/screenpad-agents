@@ -35,6 +35,7 @@ tile = "runs"
 | `[runs] repos` | repo directories (absolute paths) to watch, `[]` by default. Each one shows even when no-mistakes cannot read it, with why |
 | `[runs] firstmate` | `true` by default: with `[firstmate]`, also watch firstmate's registered clones and its live tasks' worktrees. `false` watches only `repos` |
 | `[runs] command` | the no-mistakes program, `"no-mistakes"` by default; or a list of words, for a wrapper and its arguments. The unit runs with your session's `PATH` |
+| `[runs] gh` | the GitHub CLI, `"gh"` by default; or a list of words. Asked only whether a pull request is open, merged or closed (see [Status](#status-and-what-needs-you)) |
 | `[runs] poll` | seconds between two reads while a run is active, 10 to 300, default 20 |
 | `[runs] watch_command` | optional: the command that opens a live view of a run, as a string (split into words as a shell would, quotes allowed, but no shell runs it) or a list of words, with `{run}` in it where the run's id goes, for example `"/path/to/watch-run {run}"`. Without it a run's card has no [Watch](#watching-a-run) |
 | `[runs] idle` | seconds between two reads while none is, 30 to 3600 and at least `poll`, default 120 |
@@ -100,8 +101,14 @@ A run on a branch no copy resolves (an old run, a removed worktree) shows withou
 |---|---|---|
 | active, at a gate (parked, or a step `awaiting_approval` or `fix_review`) | `waiting on you · <step>` | amber; it needs you |
 | active otherwise (`pending`, `running`) | its step and the step's status | green |
-| the newest run of its branch, failed | `failed · <step>` | red; it needs you |
+| the newest run of its branch, failed, its pull request not merged or closed (or none, or unreadable) | `failed · <step>` | red; it needs you |
+| the newest run of its branch, failed, its pull request already merged or closed | `failed · <step>` | grey; nobody needs to act |
+| handed off (no-mistakes finished every step and left the pull request to human reviewers) | `handed off · PR #12` | grey; not active |
 | completed, cancelled, or an older failure | `passed`, `cancelled`, `failed` | grey |
+
+A run no longer going has one of `completed`, `checks_passed`, `passed`, `failed`, `cancelled` or `handed_off`; any other status (`pending`, `running`, `awaiting_approval`, `fixing` ...) is a run still active.
+
+**A failure whose pull request is already over.** A run can fail (a CI timeout, the daemon shutting down) after its pull request was opened, and the change still ship by another route. For the newest failed run of each branch with a pull request on GitHub, the app asks the forge with `gh pr view <url> --json state`, and when the answer is `MERGED` or `CLOSED` the run no longer needs you. It stays listed as `failed` on its project's runs, in grey. If gh is missing, not signed in or does not answer within 10 seconds, the run still needs you, as before: nothing is guessed. A merged or closed answer is remembered; an open one is asked again after five minutes, and a read that fails ends that round at once. A run with no pull request is not asked about. This is the only thing the app asks of the forge, read-only, from this machine for every machine's runs.
 
 The page's and the tile's badge count the runs that need you. The warning rule: two or more active runs with the same agent, the same repo copy or the same branch of one project. Their project's cell turns red, says `N active runs for <task or branch>: at most one each`, and the tile and page turn red.
 
@@ -130,7 +137,7 @@ watch_command = "/path/to/watch-run {run}"
 A run's card is also where a ready pull request is answered, with the [same buttons as Captain's Call](agents.md#changes-ready-for-review): **Review**, **Approve** and **Changes** (Request changes, shortened to fit a fifth of the bar), in the card's bottom row beside Watch and Open PR, when the run
 
 - is the newest run of its branch,
-- ended without failing (`completed`, `checks_passed` or `passed`) with a pull request on GitHub (the run's `pr`, as for Open PR),
+- ended without failing (`completed`, `checks_passed`, `passed` or `handed_off`) with a pull request on GitHub (the run's `pr`, as for Open PR),
 - and is joined to a firstmate task (without a task, the card has Open PR only).
 
 The buttons act exactly as on Captain's Call: Review and Request changes start `[firstmate] review_command` with the task's id, Approve and Request changes send firstmate one note through `fm-inbox.sh`, once, and Approve's note names the pull request (`Captain approves the change for task <id> (ready head <head>) and approves merging <url>.`); the head is the run's own (`axi`'s `head`), and a run that names none has Review only. Nothing here merges, and nothing here is driven in no-mistakes. Without `review_command` only Approve is shown. The verdict is the one of the round, the task and the first seven characters of the head, so approving on this card and on Captain's Call is one verdict, and the card keeps showing it as `Approved` while firstmate handles it.
@@ -172,6 +179,8 @@ Only these no-mistakes commands run, each read-only, and no other (`screenpad_ag
 | `no-mistakes axi rounds --run <id> --step <step> --json` | | the findings of the open card's steps that have some |
 
 With a [remote machine](#a-remote-machine) these same commands run over ssh there, and these two firstmate reads: `find -L <home>/projects -mindepth 1 -maxdepth 1 -type d`, and `FM_HOME=<home> <code>/bin/fm-bearings-snapshot.sh --json --fields endpoints,paths`. `screenpad_agents/ssh.py` refuses any no-mistakes command the local client would; nothing there is started, answered, aborted or changed.
+
+The one command it asks of the forge is `gh pr view <url> --json state`, in the Runs threads, for the pull request of each branch's newest failed run ([A failure whose pull request is already over](#status-and-what-needs-you)); it reads, and a failure of it changes nothing else.
 
 The one command the Runs page runs that acts is opening a pull request, on Open PR: `systemd-run --user --scope --collect --quiet -- gio open <url>`, with the run's `pr` the commands above gave ([Opening a run's pull request](#opening-a-runs-pull-request)); `systemd-run` and `gio` get no `FM_*` variable. It runs in the Runs page's thread, between two reads.
 

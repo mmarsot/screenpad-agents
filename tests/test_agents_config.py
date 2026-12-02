@@ -181,6 +181,7 @@ class RunsConfigTests(ConfigFiles):
         c = load(self.write('[herdr]\nsession = "lab"\n' + fm + "[runs]\n"))
         r = c.runs
         self.assertEqual((r.repos, r.firstmate, r.command, r.poll, r.idle), ([], True, ["no-mistakes"], 20.0, 120.0))
+        self.assertEqual(r.gh, ["gh"])
         self.assertEqual(clients(c)[1].fields, "endpoints,paths")
         c = load(
             self.write(
@@ -196,6 +197,14 @@ class RunsConfigTests(ConfigFiles):
         # Without [firstmate] there is nothing to discover: only the repos.
         c = load(self.write('[herdr]\nsession = "lab"\n[runs]\nrepos = ["%s"]\n' % self.dir))
         self.assertEqual((c.runs.repos, c.runs.firstmate), ([self.dir], False))
+
+    def test_gh_is_a_program_or_a_list_of_words(self):
+        base = '[herdr]\nsession = "lab"\n[runs]\nrepos = ["%s"]\n' % self.dir
+        self.assertEqual(load(self.write(base + 'gh = "/opt/bin/gh"\n')).runs.gh, ["/opt/bin/gh"])
+        self.assertEqual(load(self.write(base + 'gh = ["env", "GH_HOST=github.com", "gh"]\n')).runs.gh[-1], "gh")
+        for bad in ("[]", '""', "1"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ConfigError, r"\[runs\] gh must be a program"):
+                load(self.write(base + "gh = %s\n" % bad))
 
     def test_a_watch_command_has_a_run_word(self):
         base = '[herdr]\nsession = "lab"\n[runs]\nrepos = ["%s"]\n' % self.dir

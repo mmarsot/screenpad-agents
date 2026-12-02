@@ -11,7 +11,9 @@ Scan to it through the app's queue:
   run (axi status), which joins a run to its repo copy;
 - each active run in detail (axi status --run), to tell a run waiting on a
   decision from one working; and, while a run's card is open, that run and
-  its steps' findings (axi rounds).
+  its steps' findings (axi rounds);
+- the pull request of each branch's newest failed run, on the forge
+  (forge.py, `gh pr view`), so a failure that merged anyway needs nobody.
 
 It reads every [runs] poll seconds while a run is active, every [runs] idle
 seconds while none is, at once when a card opens, and not at all while the
@@ -61,10 +63,20 @@ def start_watch(argv):
 
 class RunsWatch:
     def __init__(
-        self, settings, client, home, post, clock=time.monotonic, opener=open_pr, launcher=start_watch, remotes=None
+        self,
+        settings,
+        client,
+        home,
+        post,
+        clock=time.monotonic,
+        opener=open_pr,
+        launcher=start_watch,
+        remotes=None,
+        forge=None,
     ):
         self.settings, self.client, self.home, self.post, self.clock = settings, client, home, post, clock
         self.opener, self.launcher = opener, launcher
+        self.forge = forge  # forge.Forge: which failed runs' pull requests are over (None: asked of none)
         self.remotes = dict(remotes or {})  # the remote machines' threads, by name (remotewatch.py)
         can = {n for n, r in self.remotes.items() if r.can_watch}
         self.board = model.Runs(bool(settings.watch), list(self.remotes), can)
@@ -141,7 +153,7 @@ class RunsWatch:
         """One read of every project and copy of this machine: a
         runs.Scan; NoMistakesError when no project could be read at all."""
         worktrees = worktrees if self.settings.firstmate else ()
-        return read(self.client, self.settings.repos, self._clones(), worktrees, cwds)
+        return read(self.client, self.settings.repos, self._clones(), worktrees, cwds, forge=self.forge)
 
     def _clones(self):
         """firstmate's registered clones: the directories in <home>/projects."""

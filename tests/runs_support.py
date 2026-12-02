@@ -216,13 +216,14 @@ def run(n, branch, status="completed", pr=None):
     return Run(run_id(n), branch, status, "a4d609fe", pr)
 
 
-def scan(projects, copies=(), details=()):
+def scan(projects, copies=(), details=(), settled=()):
     """A Scan: projects are (repo, [Run]); copies (path, branch, run n);
-    details Details."""
+    details Details; settled the pull requests found merged or closed."""
     return Scan(
         [Project(repo, runs) for repo, runs in projects],
         [Copy(path, branch, run_id(n)) for path, branch, n in copies],
         {d.id: d for d in details},
+        settled,
     )
 
 

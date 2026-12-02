@@ -12,6 +12,7 @@ from .common import AgentsError, config_path, socket_path
 from .config import load
 from .firstmate import Firstmate, FirstmateError
 from .fleet import Fleet
+from .forge import Forge
 from .herdr import Herdr, HerdrError
 from .nomistakes import NoMistakes, NoMistakesError, Unreachable
 from .projectmodel import read as read_projects
@@ -44,7 +45,8 @@ def cmd_run(args):
     config = load(args.config)
     herdr, firstmate = clients(config)
     nomistakes = NoMistakes(config.runs.command) if config.runs is not None else None
-    app = App(config, herdr, firstmate, socket_path(), nomistakes=nomistakes)
+    forge = Forge(config.runs.gh) if config.runs is not None else None
+    app = App(config, herdr, firstmate, socket_path(), nomistakes=nomistakes, forge=forge)
     signal.signal(signal.SIGTERM, lambda *_: app.stop())
     try:
         app.run()
@@ -69,8 +71,9 @@ def cmd_show(args, ssh_run=subprocess.run):
             fleet.set_bearings(None, str(e))
     watch = None
     if config.runs is not None:
-        remotes = build(config.runs, None, run=ssh_run)
-        watch = RunsWatch(config.runs, NoMistakes(config.runs.command), config.home, None, remotes=remotes)
+        forge = Forge(config.runs.gh)
+        remotes = build(config.runs, None, run=ssh_run, forge=forge)
+        watch = RunsWatch(config.runs, NoMistakes(config.runs.command), config.home, None, remotes=remotes, forge=forge)
         try:
             watch.board.set_scan(watch.scan(*watch.places(fleet)))
         except NoMistakesError as e:
