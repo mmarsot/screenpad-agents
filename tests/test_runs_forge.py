@@ -170,6 +170,81 @@ class ScanTests(unittest.TestCase):
         self.assertEqual([p.repo for p in found.projects], [API])
 
 
+class RetryScanTests(unittest.TestCase):
+    def read(self, runs, states):
+        nm = FakeNoMistakes()
+        nm.dirs = {API: (API, "main", None)}
+        nm.runs = {API: runs}
+        self.gh = FakeGh(states)
+        return read(nm, [API], forge=Forge(run=self.gh))
+
+    def test_a_passed_retry_s_pull_request_is_asked_about_beside_the_failure_s(self):
+        found = self.read(
+            [
+                run(3, "fm/t-v2", "completed", OTHER),
+                run(2, "fm/other", "completed", "https://github.com/o/r/pull/9"),
+                run(1, "fm/t", "failed"),
+            ],
+            {OTHER: "MERGED"},
+        )
+        self.assertEqual(found.settled, {OTHER})
+        self.assertEqual([c[3] for c in self.gh.calls], [OTHER])  # nothing for the unrelated branch
+
+    def test_a_retry_still_failed_or_older_is_not_asked_about(self):
+        found = self.read(
+            [run(3, "fm/t-v2", "failed", OTHER), run(2, "fm/t", "failed"), run(1, "fm/t-v3", "completed", PR)],
+            {OTHER: "MERGED", PR: "MERGED"},
+        )
+        self.assertEqual(found.settled, {OTHER})  # the failed -v2 run's own pull request, not the older retry's
+        self.assertEqual([c[3] for c in self.gh.calls], [OTHER])
+
+
+class RetryPageTests(unittest.TestCase):
+    def needs(self, runs, settled):
+        f = Fleet("lab", True)
+        f.set_agents([])
+        f.set_bearings(Bearings(0, False, {}, {}))
+        b = Runs()
+        b.set_scan(scan([(API, runs)], settled=settled))
+        views = b.views(f)
+        return {v.run.id: v.attention for v in views[API]}, b.counts(views)
+
+    def test_a_failure_redone_on_a_retry_branch_whose_pull_request_is_over_needs_nobody(self):
+        for retry in ("fm/t-v2", "fm/t-v3"):
+            with self.subTest(retry):
+                attention, counts = self.needs([run(2, retry, "completed", PR), run(1, "fm/t", "failed")], {PR})
+                self.assertFalse(attention[run_id(1)])
+                self.assertEqual(counts, (0, 0, 0))
+        attention, _ = self.needs(
+            [run(3, "fm/t-v3", "completed", PR), run(2, "fm/t-v2", "failed"), run(1, "fm/t", "failed")], {PR}
+        )
+        self.assertEqual(attention, {run_id(3): False, run_id(2): False, run_id(1): False})
+
+    def test_a_retry_still_open_or_failed_keeps_the_failure_needing_you(self):
+        for name, runs, settled in (
+            ("open", [run(2, "fm/t-v2", "completed", PR), run(1, "fm/t", "failed")], set()),
+            ("failed", [run(2, "fm/t-v2", "failed", PR), run(1, "fm/t", "failed")], {PR}),
+            ("running", [run(2, "fm/t-v2", "running", PR), run(1, "fm/t", "failed")], {PR}),
+        ):
+            with self.subTest(name):
+                attention, _ = self.needs(runs, settled)
+                self.assertTrue(attention[run_id(1)])
+
+    def test_a_retry_older_than_the_failure_does_not_settle_it(self):
+        attention, _ = self.needs([run(2, "fm/t", "failed"), run(1, "fm/t-v2", "completed", PR)], {PR})
+        self.assertTrue(attention[run_id(2)])
+
+    def test_branches_that_only_look_alike_are_not_one_task(self):
+        for other in ("fm/t2", "fm/t-v2-x", "fm/t-vx", "fm/tt-v2", "fm/t-v2-v3", "feature/t-v2"):
+            with self.subTest(other):
+                attention, _ = self.needs([run(2, other, "completed", PR), run(1, "fm/t", "failed")], {PR})
+                self.assertTrue(attention[run_id(1)])
+
+    def test_the_retry_may_be_the_one_without_a_suffix(self):
+        attention, _ = self.needs([run(2, "fm/t", "completed", PR), run(1, "fm/t-v2", "failed")], {PR})
+        self.assertFalse(attention[run_id(1)])
+
+
 class PageTests(unittest.TestCase):
     def fleet(self):
         f = Fleet("lab", True)

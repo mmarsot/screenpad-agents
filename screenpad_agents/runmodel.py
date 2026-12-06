@@ -4,6 +4,7 @@ runs.py joins it and builds the page."""
 
 import hashlib
 import os
+import re
 
 from screenpad_app.common import ID as WIDGET_ID
 
@@ -14,6 +15,42 @@ from .nomistakes import pr_url
 PHRASES = {"completed": "passed", "checks_passed": "checks passed", "handed_off": "handed off"}
 # A run that ended without failing, its pull request waiting for the captain.
 READY = ("completed", "checks_passed", "passed", "handed_off")
+_RETRY_SUFFIX = re.compile(r"-v\d+$")
+
+
+def task_of(branch):
+    """The task a branch is on: its name without one trailing "-v<N>", the
+    suffix of a retry (fm/x, fm/x-v2 and fm/x-v3 are one task)."""
+    return _RETRY_SUFFIX.sub("", branch)
+
+
+def retries(runs, i):
+    """The runs newer than runs[i] (newest first) that redo its task on
+    another branch and passed (READY), with a pull request."""
+    run = runs[i]
+    return [
+        r
+        for r in runs[:i]
+        if r.pr and r.status in READY and r.branch != run.branch and task_of(r.branch) == task_of(run.branch)
+    ]
+
+
+def settled_urls(runs):
+    """The pull requests to ask the forge about for a project's runs: those
+    of the newest failed run of each branch, and of the retries that
+    passed after it (the failure is over once one of them is)."""
+    urls, newest = [], set()
+    for i, r in enumerate(runs):
+        if r.branch not in newest and r.status == "failed":
+            urls += ([r.pr] if r.pr else []) + [t.pr for t in retries(runs, i)]
+        newest.add(r.branch)
+    return urls
+
+
+def is_settled(runs, i, settled):
+    """Whether runs[i], failed, needs nobody: its pull request is merged or
+    closed (settled holds those), or a retry of its task that passed has one."""
+    return runs[i].pr in settled or any(t.pr in settled for t in retries(runs, i))
 
 
 class Project:

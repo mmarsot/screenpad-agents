@@ -7,7 +7,8 @@ and its tasks' worktrees) no-mistakes names the repository (axi), and in
 every copy (those, and the Herdr agents' cwds) it resolves the current
 branch's run (axi status); each active run is then read in detail
 (axi status --run). The pull request of the newest failed run of a branch
-is looked up on the forge (forge.py), to tell a failure that merged anyway.
+is looked up on the forge (forge.py), to tell a failure that merged anyway,
+and so are the pull requests of the retries of its task that passed since.
 """
 
 import os
@@ -77,15 +78,10 @@ def read(
 
 
 def _settled(forge, projects):
-    """The pull requests of each branch's newest run, when it failed, that
-    the forge says are over (merged or closed)."""
+    """The pull requests that the forge says are over (merged or closed):
+    those of each branch's newest run, when it failed, and of the retries
+    that passed after it (runmodel.settled_urls)."""
     if forge is None:
         return ()
-    urls = []
-    for p in projects:
-        newest = set()
-        for r in p.runs:  # newest first, as no-mistakes lists them
-            if r.branch not in newest and r.status == "failed" and r.pr:
-                urls.append(r.pr)
-            newest.add(r.branch)
+    urls = [u for p in projects for u in model.settled_urls(p.runs)]  # runs newest first, as no-mistakes lists them
     return forge.settled(urls) if urls else ()
