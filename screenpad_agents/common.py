@@ -171,6 +171,11 @@ PR_URL = re.compile(
 )
 
 
+def pr_repo(url):
+    """ "owner/repo" of a pull request's URL (PR_URL), else None."""
+    return "/".join(url.split("/")[3:5]) if pr_url(url) else None
+
+
 def pr_url(text):
     """text when it is a pull request's URL on FORGE (PR_URL), else None:
     never a URL of another host, scheme or shape."""

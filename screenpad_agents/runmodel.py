@@ -15,13 +15,31 @@ from .nomistakes import pr_url
 PHRASES = {"completed": "passed", "checks_passed": "checks passed", "handed_off": "handed off"}
 # A run that ended without failing, its pull request waiting for the captain.
 READY = ("completed", "checks_passed", "passed", "handed_off")
-_RETRY_SUFFIX = re.compile(r"-v\d+$")
+_RETRY_SUFFIX = re.compile(r"-v(\d+)$")
 
 
 def task_of(branch):
     """The task a branch is on: its name without one trailing "-v<N>", the
     suffix of a retry (fm/x, fm/x-v2 and fm/x-v3 are one task)."""
     return _RETRY_SUFFIX.sub("", branch)
+
+
+def attempt(branch):
+    """The attempt of its task a branch is: N for a trailing "-v<N>", else 1."""
+    m = _RETRY_SUFFIX.search(branch)
+    return int(m.group(1)) if m else 1
+
+
+def newer_retry(runs, i, branch):
+    """Whether branch redoes the task of runs[i] as a newer attempt: same
+    task, a higher attempt than runs[i]'s branch, and not the branch of any
+    run (a run's own pull request is judged by retries, which wants it passed)."""
+    run = runs[i]
+    return (
+        task_of(branch) == task_of(run.branch)
+        and attempt(branch) > attempt(run.branch)
+        and all(r.branch != branch for r in runs)
+    )
 
 
 def retries(runs, i):
@@ -47,10 +65,16 @@ def settled_urls(runs):
     return urls
 
 
-def is_settled(runs, i, settled):
+def is_settled(runs, i, settled, shipped=()):
     """Whether runs[i], failed, needs nobody: its pull request is merged or
-    closed (settled holds those), or a retry of its task that passed has one."""
-    return runs[i].pr in settled or any(t.pr in settled for t in retries(runs, i))
+    closed (settled holds those), a retry of its task that passed has one, or
+    the forge shows a merged or closed pull request of a newer retry of its
+    task (shipped holds the project's head branches found so, runscan.py)."""
+    return (
+        runs[i].pr in settled
+        or any(t.pr in settled for t in retries(runs, i))
+        or any(newer_retry(runs, i, b) for b in shipped)
+    )
 
 
 class Project:
@@ -98,21 +122,21 @@ class Copy:
 
 class Scan:
     """One read: the projects in order, the copies, the active runs' details,
-    and the pull requests (URLs) found merged or closed (forge.py)."""
+    the pull requests (URLs) found merged or closed (forge.py), and the head
+    branches (project key, branch) of merged or closed pull requests of any
+    origin that are newer retries of a failed run's task."""
 
-    __slots__ = ("copies", "details", "projects", "settled")
+    __slots__ = ("copies", "details", "projects", "settled", "shipped")
 
-    def __init__(self, projects=(), copies=(), details=None, settled=()):
+    def __init__(self, projects=(), copies=(), details=None, settled=(), shipped=()):
         self.projects, self.copies, self.details = list(projects), list(copies), dict(details or {})
-        self.settled = frozenset(settled)
+        self.settled, self.shipped = frozenset(settled), frozenset(shipped)
+
+    def _key(self):
+        return (self.projects, self.copies, self.details, self.settled, self.shipped)
 
     def __eq__(self, other):
-        return isinstance(other, Scan) and (self.projects, self.copies, self.details, self.settled) == (
-            other.projects,
-            other.copies,
-            other.details,
-            other.settled,
-        )
+        return isinstance(other, Scan) and self._key() == other._key()
 
     def __hash__(self):
         return hash(len(self.projects))

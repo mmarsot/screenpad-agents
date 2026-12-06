@@ -14,6 +14,7 @@ and so are the pull requests of the retries of its task that passed since.
 import os
 
 from . import runmodel as model
+from .common import pr_repo
 from .nomistakes import NoMistakesError, NotARepo, Unreachable
 
 
@@ -74,7 +75,8 @@ def read(
                     raise
                 except NoMistakesError:
                     pass
-    return model.Scan(projects.values(), copies, details, _settled(forge, projects.values()))
+    settled = _settled(forge, projects.values())
+    return model.Scan(projects.values(), copies, details, settled, _shipped(forge, projects.values(), settled))
 
 
 def _settled(forge, projects):
@@ -85,3 +87,25 @@ def _settled(forge, projects):
         return ()
     urls = [u for p in projects for u in model.settled_urls(p.runs)]  # runs newest first, as no-mistakes lists them
     return forge.settled(urls) if urls else ()
+
+
+def _shipped(forge, projects, settled):
+    """{(project key, head branch)} of the merged or closed pull requests in
+    the project's repository that are a newer retry (runmodel.newer_retry)
+    of a failed run still needing you: opened outside no-mistakes, so no run
+    of it settles the failure. The repository is the one the project's runs'
+    pull requests are in; one query for each (a project none of whose runs
+    has a pull request is not asked about)."""
+    out = set()
+    for p in projects:
+        failed = []
+        newest = set()
+        for i, r in enumerate(p.runs):
+            if r.branch not in newest and r.status == "failed" and not model.is_settled(p.runs, i, settled):
+                failed.append(i)
+            newest.add(r.branch)
+        repo = next((pr_repo(r.pr) for r in p.runs if pr_repo(r.pr)), None)
+        if forge is None or not failed or repo is None:
+            continue
+        out |= {(p.key, b) for b in forge.shipped(repo) if any(model.newer_retry(p.runs, i, b) for i in failed)}
+    return out

@@ -104,6 +104,7 @@ class Runs:
                 [c for sc in scans for c in sc.copies],
                 {k: d for sc in scans for k, d in sc.details.items()},
                 frozenset().union(*(sc.settled for sc in scans)),
+                frozenset().union(*(sc.shipped for sc in scans)),
             )
         if self.card is not None and self.find(self.card.run_id) is None:
             self.card = None
@@ -142,6 +143,7 @@ class Runs:
         for p in self.scan.projects:
             views = out[p.key] = []
             newest = set()
+            shipped = {b for k, b in self.scan.shipped if k == p.key}
             for i, r in enumerate(p.runs):
                 v = View(r, p, self.scan.details.get(r.id), self.label(p))
                 v.copies = [c for c in copies if c[3:] == (p.key, r.branch)]
@@ -151,7 +153,7 @@ class Runs:
                 newest.add(r.branch)
                 v.attention = r.active and v.detail is not None and v.detail.waiting
                 v.attention = v.attention or (
-                    first and r.status == "failed" and not is_settled(p.runs, i, self.scan.settled)
+                    first and r.status == "failed" and not is_settled(p.runs, i, self.scan.settled, shipped)
                 )
                 views.append(v)
                 if r.active:
