@@ -143,7 +143,7 @@ class Runs:
         for p in self.scan.projects:
             views = out[p.key] = []
             newest = set()
-            shipped = {t for k, t in self.scan.shipped if k == p.key}
+            shipped = {b for k, b in self.scan.shipped if k == p.key}
             for i, r in enumerate(p.runs):
                 v = View(r, p, self.scan.details.get(r.id), self.label(p))
                 v.copies = [c for c in copies if c[3:] == (p.key, r.branch)]

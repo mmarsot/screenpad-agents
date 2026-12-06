@@ -2,8 +2,10 @@
 no-mistakes (a retry opened directly) needs nobody: the forge's merged or
 closed pull requests of the repository are listed, once per repository (gh
 faked behind its command-runner seam: nothing reaches a real forge), and a
-failed run is settled when one's head branch is its task (the same branch name
-once one trailing -v<N> is dropped)."""
+failed run is settled when one's head branch is a newer retry of its task (the
+same branch name once one trailing -v<N> is dropped, a higher N than the
+failed run's branch, no suffix counting as 1, and not the branch of that run
+or of an older one)."""
 
 import subprocess
 import unittest
@@ -109,9 +111,25 @@ class DirectPullRequestTests(unittest.TestCase):
         self.assertEqual(counts, (0, 0, 0))
         self.assertEqual(self.gh.listed(), [REPO])
 
-    def test_a_closed_pull_request_of_the_task_settles_it_too(self):
-        _, counts = self.needs(self.read(SCOUT, {REPO: [("fm/map", "CLOSED")]}))
+    def test_a_closed_pull_request_of_a_newer_retry_settles_it_too(self):
+        _, counts = self.needs(self.read(SCOUT, {REPO: [("fm/map-v3", "CLOSED")]}))
         self.assertEqual(counts, (0, 0, 0))
+
+    def test_a_pull_request_of_the_failed_branch_or_an_older_attempt_settles_nothing(self):
+        for state in ("MERGED", "CLOSED"):
+            with self.subTest(state):
+                attention, counts = self.needs(self.read(SCOUT, {REPO: [("fm/map", state)]}))
+                self.assertEqual((attention[run_id(3)], attention[run_id(2)]), (True, True))
+                self.assertEqual(counts, (0, 2, 0))
+                attention, counts = self.needs(self.read(SCOUT, {REPO: [("fm/map-v2", state)]}))
+                self.assertEqual((attention[run_id(3)], attention[run_id(2)]), (True, False))
+                self.assertEqual(counts, (0, 1, 0))
+
+    def test_a_merged_branch_reused_or_of_an_older_run_still_needs_you(self):
+        runs = [run(3, "fm/x", "failed"), run(2, "fm/x-v4", "failed"), run(1, "fm/old", "completed", OLD)]
+        attention, counts = self.needs(self.read(runs, {REPO: [("fm/x-v4", "MERGED"), ("fm/x", "MERGED")]}))
+        self.assertEqual((attention[run_id(3)], attention[run_id(2)]), (True, True))
+        self.assertEqual(counts, (0, 2, 0))
 
     def test_an_open_pull_request_or_none_keeps_the_failures_needing_you(self):
         for name, lists in (("open", {REPO: [("fm/map-v3", "OPEN")]}), ("none", {REPO: []})):
@@ -161,7 +179,7 @@ class DirectPullRequestTests(unittest.TestCase):
         board.set_scan(
             scan(
                 [(API, [run(1, "fm/map", "failed")]), ("/repos/web", [run(2, "fm/map", "failed")])],
-                shipped={(API, "fm/map")},
+                shipped={(API, "fm/map-v2")},
             )
         )
         self.assertEqual(board.counts(board.views(self.fleet())), (0, 1, 0))

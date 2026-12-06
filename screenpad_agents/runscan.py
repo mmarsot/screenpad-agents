@@ -90,23 +90,22 @@ def _settled(forge, projects):
 
 
 def _shipped(forge, projects, settled):
-    """{(project key, task)} of the failed runs still needing you that the
-    forge shows shipped anyway: a merged or closed pull request of the same
-    task (runmodel.task_of of its head branch) in the project's repository,
-    opened outside no-mistakes so no run of it exists. The repository is the
-    one the project's runs' pull requests are in; one query for each (a
-    project none of whose runs has a pull request is not asked about)."""
+    """{(project key, head branch)} of the merged or closed pull requests in
+    the project's repository that are a newer retry (runmodel.newer_retry)
+    of a failed run still needing you: opened outside no-mistakes, so no run
+    of it settles the failure. The repository is the one the project's runs'
+    pull requests are in; one query for each (a project none of whose runs
+    has a pull request is not asked about)."""
     out = set()
     for p in projects:
-        failed = set()
+        failed = []
         newest = set()
         for i, r in enumerate(p.runs):
             if r.branch not in newest and r.status == "failed" and not model.is_settled(p.runs, i, settled):
-                failed.add(model.task_of(r.branch))
+                failed.append(i)
             newest.add(r.branch)
         repo = next((pr_repo(r.pr) for r in p.runs if pr_repo(r.pr)), None)
         if forge is None or not failed or repo is None:
             continue
-        done = {model.task_of(b) for b in forge.shipped(repo)}
-        out |= {(p.key, t) for t in failed if t in done}
+        out |= {(p.key, b) for b in forge.shipped(repo) if any(model.newer_retry(p.runs, i, b) for i in failed)}
     return out

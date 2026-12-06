@@ -219,7 +219,7 @@ def run(n, branch, status="completed", pr=None):
 def scan(projects, copies=(), details=(), settled=(), shipped=()):
     """A Scan: projects are (repo, [Run]); copies (path, branch, run n);
     details Details; settled the pull requests found merged or closed;
-    shipped the (project, task) pairs the forge shows shipped."""
+    shipped the (project, head branch) pairs the forge shows shipped."""
     return Scan(
         [Project(repo, runs) for repo, runs in projects],
         [Copy(path, branch, run_id(n)) for path, branch, n in copies],
