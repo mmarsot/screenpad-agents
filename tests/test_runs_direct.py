@@ -4,8 +4,8 @@ closed pull requests of the repository are listed, once per repository (gh
 faked behind its command-runner seam: nothing reaches a real forge), and a
 failed run is settled when one's head branch is a newer retry of its task (the
 same branch name once one trailing -v<N> is dropped, a higher N than the
-failed run's branch, no suffix counting as 1, and not the branch of that run
-or of an older one)."""
+failed run's branch, no suffix counting as 1, and not the branch of any
+no-mistakes run)."""
 
 import subprocess
 import unittest
@@ -115,14 +115,27 @@ class DirectPullRequestTests(unittest.TestCase):
         _, counts = self.needs(self.read(SCOUT, {REPO: [("fm/map-v3", "CLOSED")]}))
         self.assertEqual(counts, (0, 0, 0))
 
-    def test_a_pull_request_of_the_failed_branch_or_an_older_attempt_settles_nothing(self):
+    def test_a_pull_request_of_a_branch_no_mistakes_ran_settles_nothing(self):
         for state in ("MERGED", "CLOSED"):
             with self.subTest(state):
                 attention, counts = self.needs(self.read(SCOUT, {REPO: [("fm/map", state)]}))
                 self.assertEqual((attention[run_id(3)], attention[run_id(2)]), (True, True))
                 self.assertEqual(counts, (0, 2, 0))
                 attention, counts = self.needs(self.read(SCOUT, {REPO: [("fm/map-v2", state)]}))
-                self.assertEqual((attention[run_id(3)], attention[run_id(2)]), (True, False))
+                self.assertEqual((attention[run_id(3)], attention[run_id(2)]), (True, True))
+                self.assertEqual(counts, (0, 2, 0))
+
+    def test_a_failed_newer_retry_whose_pull_request_is_over_settles_nothing(self):
+        for state in ("MERGED", "CLOSED"):
+            with self.subTest(state):
+                p = "https://github.com/o/r/pull/12"
+                runs = [run(2, "fm/t-v2", "failed", p), run(1, "fm/t", "failed")]
+                self.gh = FakeGh({p: state}, {REPO: [("fm/t-v2", state)]})
+                nm = FakeNoMistakes()
+                nm.dirs = {API: (API, "main", None)}
+                nm.runs = {API: runs}
+                attention, counts = self.needs(read(nm, [API], forge=Forge(run=self.gh)))
+                self.assertEqual((attention[run_id(2)], attention[run_id(1)]), (False, True))
                 self.assertEqual(counts, (0, 1, 0))
 
     def test_a_merged_branch_reused_or_of_an_older_run_still_needs_you(self):

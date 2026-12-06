@@ -32,13 +32,13 @@ def attempt(branch):
 
 def newer_retry(runs, i, branch):
     """Whether branch redoes the task of runs[i] as a newer attempt: same
-    task, a higher attempt than runs[i]'s branch, and not the branch of
-    runs[i] or of any run older than it."""
+    task, a higher attempt than runs[i]'s branch, and not the branch of any
+    run (a run's own pull request is judged by retries, which wants it passed)."""
     run = runs[i]
     return (
         task_of(branch) == task_of(run.branch)
         and attempt(branch) > attempt(run.branch)
-        and all(r.branch != branch for r in runs[i:])
+        and all(r.branch != branch for r in runs)
     )
 
 
