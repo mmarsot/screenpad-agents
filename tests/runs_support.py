@@ -216,14 +216,16 @@ def run(n, branch, status="completed", pr=None):
     return Run(run_id(n), branch, status, "a4d609fe", pr)
 
 
-def scan(projects, copies=(), details=(), settled=()):
+def scan(projects, copies=(), details=(), settled=(), shipped=()):
     """A Scan: projects are (repo, [Run]); copies (path, branch, run n);
-    details Details; settled the pull requests found merged or closed."""
+    details Details; settled the pull requests found merged or closed;
+    shipped the (project, task) pairs the forge shows shipped."""
     return Scan(
         [Project(repo, runs) for repo, runs in projects],
         [Copy(path, branch, run_id(n)) for path, branch, n in copies],
         {d.id: d for d in details},
         settled,
+        shipped,
     )
 
 
@@ -267,3 +269,44 @@ class FakeSsh:
         """The shell lines run on the other machine."""
         with self.lock:
             return [c[-1] for c in self.calls]
+
+
+class FakeGh:
+    """The stand-in for subprocess.run that gh goes through: answers for
+    each pull request URL (a state, or an exception), records every argv."""
+
+    def __init__(self, states=None, lists=None):
+        self.states, self.lists, self.calls = dict(states or {}), dict(lists or {}), []
+
+    def views(self):
+        """The pull requests asked about one by one (gh pr view)."""
+        return [c[3] for c in self.calls if c[1:3] == ["pr", "view"]]
+
+    def listed(self):
+        """The repositories whose pull requests were listed (gh pr list)."""
+        return [c[c.index("--repo") + 1] for c in self.calls if c[1:3] == ["pr", "list"]]
+
+    def __call__(self, argv, **kwargs):
+        self.calls.append(list(argv))
+        if argv[1:3] == ["pr", "list"]:  # {repo: [(head branch, state)] or an exception or (code, out, err)}
+            answer = self.lists.get(argv[argv.index("--repo") + 1], [])
+            if isinstance(answer, Exception):
+                raise answer
+            if isinstance(answer, tuple):
+                return subprocess.CompletedProcess(argv, *answer)
+            rows = [{"headRefName": b, "state": st} for b, st in answer]
+            return subprocess.CompletedProcess(argv, 0, json.dumps(rows), "")
+        answer = self.states.get(argv[3], "OPEN")
+        if isinstance(answer, Exception):
+            raise answer
+        if isinstance(answer, tuple):  # (exit code, stdout, stderr)
+            return subprocess.CompletedProcess(argv, *answer)
+        return subprocess.CompletedProcess(argv, 0, json.dumps({"state": answer}), "")
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now

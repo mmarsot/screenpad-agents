@@ -47,10 +47,12 @@ def settled_urls(runs):
     return urls
 
 
-def is_settled(runs, i, settled):
+def is_settled(runs, i, settled, shipped=()):
     """Whether runs[i], failed, needs nobody: its pull request is merged or
-    closed (settled holds those), or a retry of its task that passed has one."""
-    return runs[i].pr in settled or any(t.pr in settled for t in retries(runs, i))
+    closed (settled holds those), a retry of its task that passed has one, or
+    the forge shows a merged or closed pull request of its task (shipped
+    holds the tasks of the project's runs found so, runscan.py)."""
+    return runs[i].pr in settled or any(t.pr in settled for t in retries(runs, i)) or task_of(runs[i].branch) in shipped
 
 
 class Project:
@@ -98,21 +100,21 @@ class Copy:
 
 class Scan:
     """One read: the projects in order, the copies, the active runs' details,
-    and the pull requests (URLs) found merged or closed (forge.py)."""
+    the pull requests (URLs) found merged or closed (forge.py), and the tasks
+    (project key, task_of a branch) the forge shows shipped by a merged or
+    closed pull request of any origin."""
 
-    __slots__ = ("copies", "details", "projects", "settled")
+    __slots__ = ("copies", "details", "projects", "settled", "shipped")
 
-    def __init__(self, projects=(), copies=(), details=None, settled=()):
+    def __init__(self, projects=(), copies=(), details=None, settled=(), shipped=()):
         self.projects, self.copies, self.details = list(projects), list(copies), dict(details or {})
-        self.settled = frozenset(settled)
+        self.settled, self.shipped = frozenset(settled), frozenset(shipped)
+
+    def _key(self):
+        return (self.projects, self.copies, self.details, self.settled, self.shipped)
 
     def __eq__(self, other):
-        return isinstance(other, Scan) and (self.projects, self.copies, self.details, self.settled) == (
-            other.projects,
-            other.copies,
-            other.details,
-            other.settled,
-        )
+        return isinstance(other, Scan) and self._key() == other._key()
 
     def __hash__(self):
         return hash(len(self.projects))

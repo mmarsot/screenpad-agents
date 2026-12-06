@@ -3,14 +3,13 @@ needs nobody, and a run no-mistakes handed off to human reviewers is finished,
 not active. The forge client (gh, faked behind its command-runner seam: nothing
 reaches a real forge), the scan asking it, the page and tile, and the loop."""
 
-import json
 import os
 import subprocess
 import tempfile
 import unittest
 
 from agents_support import FakeFirstmate, FakeHerdr, Rig, config
-from runs_support import FakeNoMistakes, run, run_id, scan
+from runs_support import Clock, FakeGh, FakeNoMistakes, run, run_id, scan
 
 from screenpad_agents.config import Runs as RunsSettings
 from screenpad_agents.firstmate import Bearings, Review
@@ -23,31 +22,6 @@ from screenpad_agents.runscan import read
 API = "/repos/api"
 PR = "https://github.com/o/r/pull/50"
 OTHER = "https://github.com/o/r/pull/51"
-
-
-class FakeGh:
-    """The stand-in for subprocess.run that gh goes through: answers for
-    each pull request URL (a state, or an exception), records every argv."""
-
-    def __init__(self, states=None):
-        self.states, self.calls = dict(states or {}), []
-
-    def __call__(self, argv, **kwargs):
-        self.calls.append(list(argv))
-        answer = self.states.get(argv[3], "OPEN")
-        if isinstance(answer, Exception):
-            raise answer
-        if isinstance(answer, tuple):  # (exit code, stdout, stderr)
-            return subprocess.CompletedProcess(argv, *answer)
-        return subprocess.CompletedProcess(argv, 0, json.dumps({"state": answer}), "")
-
-
-class Clock:
-    def __init__(self):
-        self.now = 1000.0
-
-    def __call__(self):
-        return self.now
 
 
 class ForgeTests(unittest.TestCase):
@@ -156,7 +130,7 @@ class ScanTests(unittest.TestCase):
     def test_the_newest_failed_run_of_each_branch_with_a_pull_request_is_asked_about(self):
         found = read(self.nm, [API], forge=Forge(run=self.gh))
         self.assertEqual(found.settled, {PR})
-        self.assertEqual(sorted(c[3] for c in self.gh.calls), [PR, "https://github.com/o/r/pull/61"])
+        self.assertEqual(sorted(self.gh.views()), [PR, "https://github.com/o/r/pull/61"])
 
     def test_without_a_forge_nothing_is_asked_and_nothing_is_settled(self):
         found = read(self.nm, [API])
@@ -188,7 +162,7 @@ class RetryScanTests(unittest.TestCase):
             {OTHER: "MERGED"},
         )
         self.assertEqual(found.settled, {OTHER})
-        self.assertEqual([c[3] for c in self.gh.calls], [OTHER])  # nothing for the unrelated branch
+        self.assertEqual(self.gh.views(), [OTHER])  # nothing for the unrelated branch
 
     def test_a_retry_still_failed_or_older_is_not_asked_about(self):
         found = self.read(
@@ -196,7 +170,7 @@ class RetryScanTests(unittest.TestCase):
             {OTHER: "MERGED", PR: "MERGED"},
         )
         self.assertEqual(found.settled, {OTHER})  # the failed -v2 run's own pull request, not the older retry's
-        self.assertEqual([c[3] for c in self.gh.calls], [OTHER])
+        self.assertEqual(self.gh.views(), [OTHER])
 
 
 class RetryPageTests(unittest.TestCase):

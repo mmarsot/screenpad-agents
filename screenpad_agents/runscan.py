@@ -14,6 +14,7 @@ and so are the pull requests of the retries of its task that passed since.
 import os
 
 from . import runmodel as model
+from .common import pr_repo
 from .nomistakes import NoMistakesError, NotARepo, Unreachable
 
 
@@ -74,7 +75,8 @@ def read(
                     raise
                 except NoMistakesError:
                     pass
-    return model.Scan(projects.values(), copies, details, _settled(forge, projects.values()))
+    settled = _settled(forge, projects.values())
+    return model.Scan(projects.values(), copies, details, settled, _shipped(forge, projects.values(), settled))
 
 
 def _settled(forge, projects):
@@ -85,3 +87,26 @@ def _settled(forge, projects):
         return ()
     urls = [u for p in projects for u in model.settled_urls(p.runs)]  # runs newest first, as no-mistakes lists them
     return forge.settled(urls) if urls else ()
+
+
+def _shipped(forge, projects, settled):
+    """{(project key, task)} of the failed runs still needing you that the
+    forge shows shipped anyway: a merged or closed pull request of the same
+    task (runmodel.task_of of its head branch) in the project's repository,
+    opened outside no-mistakes so no run of it exists. The repository is the
+    one the project's runs' pull requests are in; one query for each (a
+    project none of whose runs has a pull request is not asked about)."""
+    out = set()
+    for p in projects:
+        failed = set()
+        newest = set()
+        for i, r in enumerate(p.runs):
+            if r.branch not in newest and r.status == "failed" and not model.is_settled(p.runs, i, settled):
+                failed.add(model.task_of(r.branch))
+            newest.add(r.branch)
+        repo = next((pr_repo(r.pr) for r in p.runs if pr_repo(r.pr)), None)
+        if forge is None or not failed or repo is None:
+            continue
+        done = {model.task_of(b) for b in forge.shipped(repo)}
+        out |= {(p.key, t) for t in failed if t in done}
+    return out
