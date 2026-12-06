@@ -34,6 +34,7 @@ from .runmodel import Copy as Copy
 from .runmodel import Project as Project
 from .runmodel import Scan as Scan
 from .runmodel import View as View
+from .runmodel import is_settled as is_settled
 from .runmodel import widget_id as widget_id
 
 COLUMNS = runlist.COLUMNS
@@ -141,7 +142,7 @@ class Runs:
         for p in self.scan.projects:
             views = out[p.key] = []
             newest = set()
-            for r in p.runs:
+            for i, r in enumerate(p.runs):
                 v = View(r, p, self.scan.details.get(r.id), self.label(p))
                 v.copies = [c for c in copies if c[3:] == (p.key, r.branch)]
                 v.pane = next((c[1] for c in v.copies if c[1]), None)
@@ -149,7 +150,9 @@ class Runs:
                 first = v.newest = r.branch not in newest
                 newest.add(r.branch)
                 v.attention = r.active and v.detail is not None and v.detail.waiting
-                v.attention = v.attention or (first and r.status == "failed" and r.pr not in self.scan.settled)
+                v.attention = v.attention or (
+                    first and r.status == "failed" and not is_settled(p.runs, i, self.scan.settled)
+                )
                 views.append(v)
                 if r.active:
                     for key in self._keys(p, v):
