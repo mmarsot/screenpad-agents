@@ -183,7 +183,7 @@ Only these no-mistakes commands run, each read-only, and no other (`screenpad_ag
 
 With a [remote machine](#a-remote-machine) these same commands run over ssh there, and these two firstmate reads: `find -L <home>/projects -mindepth 1 -maxdepth 1 -type d`, and `FM_HOME=<home> <code>/bin/fm-bearings-snapshot.sh --json --fields endpoints,paths`. `screenpad_agents/ssh.py` refuses any no-mistakes command the local client would; nothing there is started, answered, aborted or changed.
 
-The commands it asks of the forge are `gh pr view <url> --json state` and `gh pr list --repo <owner/repo> --state all --json headRefName,state`, in the Runs threads, for the pull request of each branch's newest failed run, and the pull requests of its repository ([A failure whose pull request is already over](#status-and-what-needs-you)); it reads, and a failure of it changes nothing else.
+The commands it asks of the forge are `gh pr view <url> --json state` and `gh pr list --repo <owner/repo> --state all --limit 200 --json headRefName,state`, in the Runs threads, for the pull request of each branch's newest failed run, and the pull requests of its repository ([A failure whose pull request is already over](#status-and-what-needs-you)); it reads, and a failure of it changes nothing else.
 
 The one command the Runs page runs that acts is opening a pull request, on Open PR: `systemd-run --user --scope --collect --quiet -- gio open <url>`, with the run's `pr` the commands above gave ([Opening a run's pull request](#opening-a-runs-pull-request)); `systemd-run` and `gio` get no `FM_*` variable. It runs in the Runs page's thread, between two reads.
 

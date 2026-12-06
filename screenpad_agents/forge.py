@@ -19,7 +19,7 @@ one pull request (a deleted repo, no access) leaves only that one unread.
 
 A failed run that never opened a pull request, and whose task was shipped by a
 pull request opened outside no-mistakes, is told by the second command,
-`gh pr list --repo <owner/repo> --state all --json headRefName,state`: the head
+`gh pr list --repo <owner/repo> --state all --limit 200 --json headRefName,state`: the head
 branches of the repository's merged or closed pull requests (shipped). One
 query per repository, remembered for RECHECK seconds, with the same timeout and
 the same ForgeDown pause; head branches seen merged or closed stay known (a
