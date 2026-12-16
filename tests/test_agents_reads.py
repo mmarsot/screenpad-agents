@@ -1,5 +1,5 @@
 """The app's background reads run one at a time (common.heavy_read), and what
-a tap asks for never waits for them.
+a tap asks for never waits for the gate.
 
 The user unit caps the app's memory, and a no-mistakes call, gh, quota-axi
 (a Node program) and firstmate's reader all count against it: started together
@@ -76,6 +76,10 @@ class ProbedNoMistakes(FakeNoMistakes):
         self.probe(["detail"])
         return super().detail(rid)
 
+    def findings(self, rid, step):
+        self.probe(["findings"])
+        return super().findings(rid, step)
+
 
 def attempt(call):
     try:
@@ -100,6 +104,25 @@ class BackgroundReadTests(unittest.TestCase):
         forge = Forge(("gh",), run=probe)
         together([scans.scan, usage.read, lambda: forge.state(PR)] * 4)
         self.assertEqual((len(probe.commands), probe.peak), ((3 + 1 + 1) * 4, 1))
+
+    def test_the_reread_of_an_open_card_takes_its_turn_too(self):
+        probe = Probe()
+        nm = ProbedNoMistakes(probe)
+        nm.details = {run_id(2): detail(2, "fm/fix", at="review", findings=1)}
+        watch = RunsWatch(RunsSettings([API], False, poll=0.01, idle=0.01), nm, None, lambda *item: None)
+        usage = UsageWatch(UsageSettings(), lambda *item: None, run=probe)
+        thread = threading.Thread(target=watch.worker, daemon=True)
+        thread.start()
+        watch._jobs.put(("watch", run_id(2)))
+        watch.showing(True)
+        end = time.monotonic() + 5
+        while probe.commands.count("findings") < 3 and time.monotonic() < end:
+            attempt(usage.read)
+            time.sleep(0.005)
+        watch.stop()
+        thread.join(3)
+        self.assertGreaterEqual(probe.commands.count("findings"), 3)
+        self.assertEqual(probe.peak, 1)
 
     def test_a_read_that_times_out_or_fails_hands_the_gate_on(self):
         for error in (subprocess.TimeoutExpired("quota-axi", 1), OSError(2, "gone")):

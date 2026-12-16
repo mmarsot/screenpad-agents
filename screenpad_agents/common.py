@@ -60,9 +60,10 @@ NO_MISTAKES_TIMEOUT = 15.0
 # about 25 MB, one no-mistakes call 20 MB, firstmate's reader 60 MB (its tree
 # peak), lavish-axi 40 MB and quota-axi 55 MB, but all of them at once (as on
 # every start, and when a run is active) peaked at 133 MB. So the background
-# reads (the Runs scan's no-mistakes on this machine, gh, quota-axi and
+# reads (the Runs page's no-mistakes on this machine, gh, quota-axi and
 # firstmate's periodic reader) take this gate and run one at a time. What a tap
-# runs never takes it, nor do the cheap reads (Herdr, ssh).
+# runs never takes it, nor do the cheap reads (Herdr, ssh); a tap's reread of
+# firstmate still follows a read its thread is already running.
 heavy_read = threading.Lock()
 # A pull request's state is asked of the forge (forge.py) with a call this long.
 FORGE_TIMEOUT = 10.0

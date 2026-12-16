@@ -20,7 +20,8 @@ seconds while none is, and not at all while the
 touch bar is not connected (nothing would show it). The loop tells it the
 copies to look in when Herdr's agents or firstmate's tasks change.
 
-The scan's calls take the heavy-read gate (common.heavy_read), one at a time.
+The calls of the scan and of the open card's periodic reread take the
+heavy-read gate (common.heavy_read), one at a time.
 What a tap asks for (a card's first read, Open PR, Watch) takes no gate and
 runs in a thread of its own, so it never waits behind a scan.
 
@@ -49,7 +50,7 @@ from . import runs as model
 from .common import RUN_PLACEHOLDER, heavy_read, in_background, why
 from .nomistakes import RUN_ID, NoMistakesError
 from .runcard import BACK, FOCUS, PR, WATCH
-from .runscan import read
+from .runscan import UNGATED, read
 
 # A card's findings: the steps' rounds read at most.
 MAX_STEPS_READ = 4
@@ -118,15 +119,18 @@ class RunsWatch:
             except Exception as e:
                 self.post("runs", None, why(e, NoMistakesError))
             if watching is not None:
-                self._read_card(watching)
+                self._read_card(watching, gate=heavy_read)
             last = self.clock()
             due = last + (self.settings.poll if active else self.settings.idle)
 
-    def _read_card(self, run_id):
+    def _read_card(self, run_id, gate=UNGATED):
         try:
-            detail = self.client.detail(run_id)
+            with gate:
+                detail = self.client.detail(run_id)
             for step in [s for s in detail.steps if s.findings][:MAX_STEPS_READ]:
-                detail.findings += [(step.name, fid, sev) for fid, sev in self.client.findings(run_id, step.name)]
+                with gate:
+                    found = self.client.findings(run_id, step.name)
+                detail.findings += [(step.name, fid, sev) for fid, sev in found]
             self.post("run", run_id, detail, None)
         except Exception as e:
             self.post("run", run_id, None, why(e, NoMistakesError))
