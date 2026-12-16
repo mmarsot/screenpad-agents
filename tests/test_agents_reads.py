@@ -1,36 +1,44 @@
-"""The app's heavy reads run one at a time (common.heavy_read).
+"""The app's background reads run one at a time (common.heavy_read), and what
+a tap asks for never waits for them.
 
 The user unit caps the app's memory, and a no-mistakes call, gh, quota-axi
-(a Node program), firstmate's reader and lavish-axi all count against it:
-started together they went over the cap and the kernel killed the app, again
-and again. Every command here is a stand-in that only measures how many are
-running at once; nothing reaches a real tool."""
+(a Node program) and firstmate's reader all count against it: started together
+they went over the cap and the kernel killed the app, again and again. Every
+command here is a stand-in that only measures how many are running at once;
+nothing reaches a real tool."""
 
-import functools
 import subprocess
 import threading
 import time
 import unittest
 from types import SimpleNamespace
 
-import agents_support  # noqa: F401  (puts the checkout and vendor/ on sys.path)
+from agents_support import FakeFirstmate, FakeHerdr, Rig, config
+from runs_support import FakeNoMistakes, detail, run, run_id
 
-from screenpad_agents.common import HEAVY_READS, heavy_read
+from screenpad_agents import runcard
+from screenpad_agents.common import heavy_read
+from screenpad_agents.config import Runs as RunsSettings
 from screenpad_agents.config import Usage as UsageSettings
 from screenpad_agents.firstmate import Firstmate
 from screenpad_agents.forge import Forge
-from screenpad_agents.nomistakes import NoMistakes
+from screenpad_agents.herdr import Agent
+from screenpad_agents.runs import widget_id
+from screenpad_agents.runwatch import RunsWatch
 from screenpad_agents.usagewatch import UsageWatch
 
 # An executable file, standing in for firstmate's fm-bearings-board.sh (never run: Probe answers).
 BOARD = "/bin/true"
+API = "/repos/api"
+PR = "https://github.com/o/r/pull/1"
 
 
 class Probe:
     """A stand-in for subprocess.run that counts the calls running at once."""
 
     def __init__(self, error=None):
-        self.error, self.running, self.peak, self.calls = error, 0, 0, 0
+        self.error, self.running, self.peak = error, 0, 0
+        self.commands: list = []
         self._lock = threading.Lock()
 
     def __call__(self, argv, **kwargs):
@@ -38,7 +46,7 @@ class Probe:
             return SimpleNamespace(stdout="/fm/.lavish/board.html\n", stderr="", returncode=0)
         with self._lock:
             self.running += 1
-            self.calls += 1
+            self.commands.append(argv[0])
             self.peak = max(self.peak, self.running)
         try:
             time.sleep(0.02)
@@ -50,6 +58,25 @@ class Probe:
                 self.running -= 1
 
 
+class ProbedNoMistakes(FakeNoMistakes):
+    """no-mistakes with one active run, each call of the scan's counted by a Probe."""
+
+    def __init__(self, probe):
+        super().__init__()
+        self.probe = probe
+        self.dirs = {API: (API, "fm/fix", run_id(2))}
+        self.runs = {API: [run(2, "fm/fix", "running", PR)]}
+        self.details = {run_id(2): detail(2, "fm/fix", at="ci")}
+
+    def _dir(self, what, directory):
+        self.probe([what])
+        return super()._dir(what, directory)
+
+    def detail(self, rid):
+        self.probe(["detail"])
+        return super().detail(rid)
+
+
 def attempt(call):
     try:
         call()
@@ -57,80 +84,111 @@ def attempt(call):
         pass
 
 
-class HeavyReadTests(unittest.TestCase):
-    def reads(self, probe):
-        """Every heavy read of the app, each as a call that may fail."""
-        nm = NoMistakes(["no-mistakes"], run=probe)
-        fm = Firstmate("/fm", "/fm/bin/reader", "/fm/bin/control", run=probe, board=BOARD)
+def together(calls):
+    threads = [threading.Thread(target=attempt, args=(call,)) for call in calls]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+
+
+class BackgroundReadTests(unittest.TestCase):
+    def test_no_two_background_reads_run_together_however_many_threads_ask(self):
+        probe = Probe()
+        scans = RunsWatch(RunsSettings([API], False), ProbedNoMistakes(probe), None, None)
         usage = UsageWatch(UsageSettings(), lambda *item: None, run=probe)
         forge = Forge(("gh",), run=probe)
-        pr = "https://github.com/o/r/pull/1"
-        return [
-            lambda: nm.listing("/repo"),
-            lambda: nm.current("/repo"),
-            lambda: nm.detail("01M6GNTQTCC9X19MXGM8EE4B01"),
-            lambda: fm.read(),
-            lambda: fm.board_url(),
-            lambda: usage.read(),
-            lambda: forge.state(pr),
-        ]
-
-    def test_the_gate_lets_one_heavy_read_run_at_a_time(self):
-        self.assertEqual(HEAVY_READS, 1)
-
-    def test_no_two_heavy_reads_run_together_however_many_threads_ask(self):
-        probe = Probe()
-        threads = [threading.Thread(target=attempt, args=(call,)) for call in self.reads(probe) * 4]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(10)
-        self.assertEqual((probe.calls, probe.peak), (7 * 4, 1))
-
-    def test_five_no_mistakes_reads_at_once_run_one_after_another(self):
-        probe = Probe()
-        nm = NoMistakes(["no-mistakes"], run=probe)
-        threads = [threading.Thread(target=attempt, args=(lambda: nm.current("/repo"),)) for _ in range(5)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(10)
-        self.assertEqual((probe.calls, probe.peak), (5, 1))
+        together([scans.scan, usage.read, lambda: forge.state(PR)] * 4)
+        self.assertEqual((len(probe.commands), probe.peak), ((3 + 1 + 1) * 4, 1))
 
     def test_a_read_that_times_out_or_fails_hands_the_gate_on(self):
-        for error in (subprocess.TimeoutExpired("no-mistakes", 1), OSError(2, "gone")):
+        for error in (subprocess.TimeoutExpired("quota-axi", 1), OSError(2, "gone")):
             probe = Probe(error)
-            nm = NoMistakes(["no-mistakes"], run=probe)
+            usage = UsageWatch(UsageSettings(), lambda *item: None, run=probe)
             for _ in range(2):
-                attempt(functools.partial(nm.current, "/repo"))
-            self.assertEqual(probe.calls, 2)
+                attempt(usage.read)
+            self.assertEqual(len(probe.commands), 2)
         self.assertTrue(heavy_read.acquire(timeout=1))
         heavy_read.release()
 
-    def test_a_command_that_acts_does_not_wait_for_a_heavy_read(self):
-        probe = Probe()
-        fm = Firstmate("/fm", "/fm/bin/reader", "/fm/bin/control", run=probe, board=BOARD)
-        done = []
-        with heavy_read:  # a heavy read is running now
-            t = threading.Thread(target=lambda: (attempt(lambda: fm.interrupt("fix-api")), done.append(1)))
-            t.start()
-            t.join(2)
-            self.assertEqual(done, [1])
-        self.assertEqual(probe.calls, 1)
 
+class HeldGateTests(unittest.TestCase):
+    """The gate held, as by a quota-axi that stalls."""
 
-class WaitTests(unittest.TestCase):
-    def test_the_reader_waits_for_a_heavy_read(self):
-        probe = Probe()
-        fm = Firstmate("/fm", "/fm/bin/reader", "/fm/bin/control", run=probe, board=BOARD)
-        done = threading.Event()
+    def test_the_periodic_reader_waits_and_a_tap_reads_at_once(self):
+        firstmate = FakeFirstmate()
         with heavy_read:
-            t = threading.Thread(target=lambda: (attempt(fm.read), done.set()))
-            t.start()
-            self.assertFalse(done.wait(0.2))
-            self.assertEqual(probe.calls, 0)
-        t.join(5)
-        self.assertEqual(probe.calls, 1)
+            rig = Rig(self, FakeHerdr(), firstmate)
+            rig.turn(30)
+            self.assertEqual(firstmate.reads, 0)
+            rig.app.refresh_calls()
+            rig.until(lambda: firstmate.reads == 1)
+
+    def test_the_periodic_reader_reads_once_the_gate_is_free(self):
+        firstmate = FakeFirstmate()
+        with heavy_read:
+            rig = Rig(self, FakeHerdr(), firstmate)
+            rig.turn(5)
+        rig.until(lambda: firstmate.reads == 1)
+
+    def test_a_board_look_and_an_interrupt_queued_behind_it_do_not_wait(self):
+        probe = Probe()
+        firstmate = Firstmate("/fm", "/fm/bin/reader", "/fm/bin/control", run=probe, board=BOARD)
+        with heavy_read:
+            rig = Rig(self, FakeHerdr(), firstmate)
+            rig.app.board.look()
+            rig.app._control.put(("interrupt", "w1:p1", "fix-api"))
+            rig.until(lambda: "/fm/bin/control" in probe.commands)
+            acted = [c for c in probe.commands if c != "/fm/bin/reader"]  # the look also reads firstmate again
+            self.assertEqual(acted, ["lavish-axi", "/fm/bin/control"])
+
+    def test_a_runs_card_and_open_pr_do_not_wait_for_a_scan_that_does(self):
+        nm = ProbedNoMistakes(Probe())
+        cfg = config(herdr_poll=0.05)
+        cfg.runs = RunsSettings([API], False, poll=0.05, idle=0.05)
+        opened: list = []
+        rig = Rig(
+            self,
+            FakeHerdr([Agent("w1:p1", "claude", "working", API)]),
+            FakeFirstmate(),
+            cfg=cfg,
+            nomistakes=nm,
+            opener=opened.append,
+        )
+
+        def widget(wid):
+            page = rig.apps.pages.get("runs")
+            return next((w.look for w in page.widgets if w.id == wid), {}) if page else {}
+
+        def cell():
+            page = rig.apps.pages.get("runs")
+            return next((w.id for w in page.widgets if w.look.get("label") == "api"), None) if page else None
+
+        rig.until(lambda: cell() is not None)
+        rig.apps.press(rig.client(), "runs", cell(), "tap")
+        rig.until(lambda: widget(widget_id("run.", run_id(2))) != {})
+        with heavy_read:
+            rig.turn(20)  # the next scan is now waiting for its turn
+            rig.apps.press(rig.client(), "runs", widget_id("run.", run_id(2)), "tap")
+            rig.until(lambda: widget(runcard.PR).get("label") == "Open PR #1")
+            rig.until(lambda: ("detail", run_id(2)) in nm.calls[-1:])
+            rig.apps.press(rig.client(), "runs", runcard.PR, "tap")
+            rig.until(lambda: opened == [PR])
+
+    def test_the_usage_viewer_opens_while_its_read_waits(self):
+        launched: list = []
+        usage = UsageWatch(UsageSettings(), lambda *item: None, run=Probe(), launcher=launched.append)
+        thread = threading.Thread(target=usage.worker, daemon=True)
+        with heavy_read:
+            thread.start()
+            usage.showing(True)
+            usage.open_view()
+            end = time.monotonic() + 3
+            while not launched and time.monotonic() < end:
+                time.sleep(0.01)
+            self.assertEqual(len(launched), 1)
+        usage.stop()
+        thread.join(3)
 
 
 if __name__ == "__main__":

@@ -72,8 +72,6 @@ class RemoteWatch:
                 due = 0.0 if showing else due
             elif job[0] == "watch":
                 watching = job[1]
-                if watching is not None and showing:
-                    self._read_card(watching)
             if not showing or self.clock() < due:
                 continue
             active = False

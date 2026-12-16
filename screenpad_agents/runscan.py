@@ -11,15 +11,27 @@ is looked up on the forge (forge.py), to tell a failure that merged anyway,
 and so are the pull requests of the retries of its task that passed since.
 """
 
+import contextlib
 import os
 
 from . import runmodel as model
 from .common import pr_repo
 from .nomistakes import NoMistakesError, NotARepo, Unreachable
 
+UNGATED = contextlib.nullcontext()
+
 
 def read(
-    client, configured=(), clones=(), worktrees=(), cwds=(), machine=None, tasks=None, real=os.path.realpath, forge=None
+    client,
+    configured=(),
+    clones=(),
+    worktrees=(),
+    cwds=(),
+    machine=None,
+    tasks=None,
+    real=os.path.realpath,
+    forge=None,
+    gate=UNGATED,
 ):
     """A Scan of client's projects: configured repos (shown even when
     unreadable), then clones and worktrees; copies are the configured repos,
@@ -28,6 +40,7 @@ def read(
     resolves a path (a remote machine's are not this machine's to resolve).
     forge (forge.Forge) says which pull requests of each branch's newest
     failed run are merged or closed already (Scan.settled); None asks none.
+    gate is held around each no-mistakes call (this machine's: common.heavy_read).
     NoMistakesError when no project could be read at all; Unreachable at
     once when the machine cannot be reached."""
     configured, worktrees = list(configured), list(worktrees)
@@ -39,7 +52,8 @@ def read(
             continue
         seen.add(resolved)
         try:
-            repo, listed = client.listing(d)
+            with gate:
+                repo, listed = client.listing(d)
         except Unreachable:
             raise
         except NoMistakesError as e:
@@ -58,7 +72,8 @@ def read(
             continue
         looked.add(resolved)
         try:
-            branch, run_id = client.current(d)
+            with gate:
+                branch, run_id = client.current(d)
         except Unreachable:
             raise
         except NoMistakesError:
@@ -70,7 +85,8 @@ def read(
         for r in p.runs:
             if r.active:
                 try:
-                    details[r.id] = client.detail(r.id)
+                    with gate:
+                        details[r.id] = client.detail(r.id)
                 except Unreachable:
                     raise
                 except NoMistakesError:

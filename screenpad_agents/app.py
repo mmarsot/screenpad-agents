@@ -9,7 +9,8 @@ a queue (and a pipe that wakes its select):
   each followed by a read at once;
 - firstmate's: runs its reader every [firstmate] poll seconds (at least 60),
   and again on demand when the Captain's Call tile or widget is tapped; taps
-  during a read add one read after it, not one each;
+  during a read add one read after it, not one each; only the periodic
+  read takes the heavy-read gate (common.heavy_read);
 - firstmate's control: interrupts a task's agent through fm-control.sh, which
   takes seconds, so neither reader waits on it, opens the decisions board
   (firstmate.py) when Captain's Call is tapped, asks firstmate for one
@@ -61,6 +62,7 @@ from .common import (
     RUNS_PAGE,
     RUNS_TILE,
     USAGE_TILE,
+    heavy_read,
 )
 from .common import why as _why
 from .extras import Extras
@@ -159,13 +161,22 @@ class App:
             pass
 
     def _firstmate_worker(self):
+        asked = False
         while not self.stopping.is_set():
+            gated = False
+            while not (asked or gated):  # a periodic read takes its turn, until a tap asks
+                gated = heavy_read.acquire(timeout=0.1)
+                asked = self._read_firstmate.is_set()
             self._read_firstmate.clear()
             try:
-                self._post("bearings", self.firstmate.read(), None)
+                if not self.stopping.is_set():
+                    self._post("bearings", self.firstmate.read(), None)
             except Exception as e:
                 self._post("bearings", None, _why(e, FirstmateError))
-            self._read_firstmate.wait(self.config.firstmate_poll)
+            finally:
+                if gated:
+                    heavy_read.release()
+            asked = self._read_firstmate.wait(self.config.firstmate_poll)
 
     def _control_worker(self):
         while not self.stopping.is_set():

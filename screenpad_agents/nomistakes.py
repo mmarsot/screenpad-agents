@@ -31,7 +31,7 @@ import os
 import re
 import subprocess
 
-from .common import NO_MISTAKES_TIMEOUT, heavy_read
+from .common import NO_MISTAKES_TIMEOUT
 from .common import pr_url as pr_url  # the check lives in common, firstmate.py needs it too
 
 # A run id as no-mistakes prints it (a ULID), and a step name.
@@ -230,10 +230,9 @@ class NoMistakes:
         if not read_only(words):
             raise NoMistakesError("not a read-only no-mistakes command: %s" % " ".join(words))
         try:
-            with heavy_read:  # one no-mistakes (or other heavy read) at a time: common.heavy_read
-                return self._run(
-                    argv, capture_output=True, text=True, timeout=self.timeout, stdin=subprocess.DEVNULL, cwd=cwd
-                )
+            return self._run(
+                argv, capture_output=True, text=True, timeout=self.timeout, stdin=subprocess.DEVNULL, cwd=cwd
+            )
         except OSError as e:
             if cwd is not None and not os.path.isdir(cwd):
                 raise NotARepo("%s is not a directory" % cwd)

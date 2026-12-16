@@ -16,9 +16,13 @@ Scan to it through the app's queue:
   (forge.py, `gh pr view`), so a failure that merged anyway needs nobody.
 
 It reads every [runs] poll seconds while a run is active, every [runs] idle
-seconds while none is, at once when a card opens, and not at all while the
+seconds while none is, and not at all while the
 touch bar is not connected (nothing would show it). The loop tells it the
 copies to look in when Herdr's agents or firstmate's tasks change.
+
+The scan's calls take the heavy-read gate (common.heavy_read), one at a time.
+What a tap asks for (a card's first read, Open PR, Watch) takes no gate and
+runs in a thread of its own, so it never waits behind a scan.
 
 It also opens a run's pull request, on Open PR on the run's card: the URL
 no-mistakes gave (runs.View.pr_url), with the desktop's URL handler in a
@@ -42,7 +46,7 @@ import time
 
 from . import desktop
 from . import runs as model
-from .common import RUN_PLACEHOLDER, why
+from .common import RUN_PLACEHOLDER, heavy_read, in_background, why
 from .nomistakes import RUN_ID, NoMistakesError
 from .runcard import BACK, FOCUS, PR, WATCH
 from .runscan import read
@@ -104,12 +108,6 @@ class RunsWatch:
                 due = 0.0 if showing else due
             elif job[0] == "watch":
                 watching = job[1]
-                if watching is not None and showing:
-                    self._read_card(watching)
-            elif job[0] == "open":
-                self._open(*job[1:])
-            elif job[0] == "launch":
-                self._launch(*job[1:])
             if not showing or self.clock() < due:
                 continue
             active = False
@@ -153,7 +151,15 @@ class RunsWatch:
         """One read of every project and copy of this machine: a
         runs.Scan; NoMistakesError when no project could be read at all."""
         worktrees = worktrees if self.settings.firstmate else ()
-        return read(self.client, self.settings.repos, self._clones(), worktrees, cwds, forge=self.forge)
+        return read(
+            self.client,
+            self.settings.repos,
+            self._clones(),
+            worktrees,
+            cwds,
+            forge=self.forge,
+            gate=heavy_read,
+        )
 
     def _clones(self):
         """firstmate's registered clones: the directories in <home>/projects."""
@@ -192,12 +198,14 @@ class RunsWatch:
                 remote.showing(connected)
 
     def _watch_card(self, run_id):
-        """Tell the thread of the machine run_id is on to read it (and every
-        other thread to read no card); None: none."""
+        """Read run_id now, and tell the thread of the machine it is on to keep
+        reading it (and every other thread to read no card); None: none."""
         machine = self.board.machine_of(run_id) if run_id else None
         self._jobs.put(("watch", run_id if run_id and machine is None else None))
         for name, remote in self.remotes.items():
             remote.watch(run_id if run_id and machine == name else None)
+        if run_id:
+            in_background((self.remotes[machine] if machine else self)._read_card, run_id)
 
     def result(self, what, *rest):
         """Take one of the thread's results in; True: the page changed."""
@@ -262,7 +270,7 @@ class RunsWatch:
             return True
         if remote is None:
             argv = [w.replace(RUN_PLACEHOLDER, card.run_id) for w in self.settings.watch]
-        self._jobs.put(("launch", card.run_id, argv))
+        in_background(self._launch, card.run_id, argv)
         return True
 
     def _open_pr(self, fleet):
@@ -274,7 +282,7 @@ class RunsWatch:
         url = self.board.pr_of(fleet, card.run_id)
         if url is None or not card.open_pr(url):
             return False
-        self._jobs.put(("open", card.run_id, url))
+        in_background(self._open, card.run_id, url)
         return True
 
     def stop(self):

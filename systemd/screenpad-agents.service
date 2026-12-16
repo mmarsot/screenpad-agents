@@ -16,7 +16,8 @@ RestartPreventExitStatus=2
 # The app's own limit: the browser it opens the decisions board with runs in a
 # scope of its own (systemd-run --user --scope), outside this unit. Measured
 # (docs/agents.md, "Memory"): the program about 35 MB and its heaviest read
-# (firstmate's reader, 60 MB) one at a time (common.heavy_read) about 95 MB;
+# (firstmate's reader, 60 MB), background reads one at a time
+# (common.heavy_read), about 95 MB;
 # every read at once, as at each start, 170 MB. 64M was under both, and the
 # kernel killed the app every few seconds (oom-kill, Restart=on-failure).
 MemoryMax=192M
