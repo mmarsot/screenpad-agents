@@ -185,11 +185,11 @@ With a [remote machine](#a-remote-machine) these same commands run over ssh ther
 
 The commands it asks of the forge are `gh pr view <url> --json state` and `gh pr list --repo <owner/repo> --state all --limit 200 --json headRefName,state`, in the Runs threads, for the pull request of each branch's newest failed run, and the pull requests of its repository ([A failure whose pull request is already over](#status-and-what-needs-you)); it reads, and a failure of it changes nothing else.
 
-The one command the Runs page runs that acts is opening a pull request, on Open PR: `systemd-run --user --scope --collect --quiet -- gio open <url>`, with the run's `pr` the commands above gave ([Opening a run's pull request](#opening-a-runs-pull-request)); `systemd-run` and `gio` get no `FM_*` variable. It runs in the Runs page's thread, between two reads.
+The one command the Runs page runs that acts is opening a pull request, on Open PR: `systemd-run --user --scope --collect --quiet -- gio open <url>`, with the run's `pr` the commands above gave ([Opening a run's pull request](#opening-a-runs-pull-request)); `systemd-run` and `gio` get no `FM_*` variable. It runs in a thread of its own, so it never waits for a read.
 
 firstmate's task worktrees come from its own reader: with `[runs] firstmate`, the reader the app already runs is asked for `--fields endpoints,paths` instead of `--fields endpoints`. Of firstmate's home the app reads nothing else but the names of the directories in `<home>/projects/`.
 
-Each call takes about 30 ms. They run in a thread of their own, off the app's loop: every `[runs] poll` seconds while any run is active, every `[runs] idle` seconds while none is (and after a failed read), within a `poll` when a new task copy or agent appears, at once when a card opens, and **not at all while the touch bar is not connected**. A page is sent only when what it shows changed, and no widget text holds a time that changes on every read (a running step shows no duration), so a read that changed nothing repaints nothing.
+Each call takes about 30 ms. They run in a thread of their own, off the app's loop: every `[runs] poll` seconds while any run is active, every `[runs] idle` seconds while none is (and after a failed read), within a `poll` when a new task copy or agent appears, and **not at all while the touch bar is not connected**. Opening a card reads its run in another thread ([one card at a time on each machine, and which reads wait their turn](agents.md#memory)). A page is sent only when what it shows changed, and no widget text holds a time that changes on every read (a running step shows no duration), so a read that changed nothing repaints nothing.
 
 ## Troubleshooting
 

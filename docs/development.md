@@ -54,7 +54,7 @@ The package has one module per concern, each under about 500 lines:
 | `screenpad_agents/runlist.py` | the Runs page's two lists: the grid of project cells and one project's runs, with their pagers |
 | `screenpad_agents/runs.py` | the Runs page (the grid, a project's runs or an open card) and the `runs` tile: projects, the joins to agents and tasks, the warning rule |
 | `screenpad_agents/remotewatch.py` | a remote machine's thread (its reads, its card, Watch's terminal command) |
-| `screenpad_agents/runwatch.py` | the Runs page's thread (which projects and copies, how often, and opening a run's pull request) and what the loop does for it |
+| `screenpad_agents/runwatch.py` | the Runs page's thread (which projects and copies, how often) and what the loop does for it, a tap's card read, Open PR and Watch included |
 | `screenpad_agents/app.py` | the loop, and the threads that call Herdr, firstmate and no-mistakes |
 | `screenpad_agents/cli.py` | `run` and `show` |
 

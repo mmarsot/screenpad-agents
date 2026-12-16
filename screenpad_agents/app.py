@@ -16,8 +16,8 @@ a queue (and a pipe that wakes its select):
   (firstmate.py) when Captain's Call is tapped, asks firstmate for one
   when its card's Request is chosen, and checks for it while the app waits
   for it (boardrequest.py);
-- the Runs page's, with [runs]: reads no-mistakes, and opens a run's pull
-  request in the browser (runwatch.py);
+- the Runs page's, with [runs]: reads no-mistakes (runwatch.py, where what
+  a tap asks for runs in threads of its own);
 - the Projects page's and the usage tile's (extras.py): firstmate's settings
   files and the requests for a change, and quota-axi.
 
