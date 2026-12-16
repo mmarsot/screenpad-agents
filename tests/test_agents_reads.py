@@ -135,6 +135,42 @@ class BackgroundReadTests(unittest.TestCase):
         heavy_read.release()
 
 
+class SlowCards(FakeNoMistakes):
+    """no-mistakes whose card reads last until release, counted while running."""
+
+    def __init__(self):
+        super().__init__()
+        self.details = {run_id(n): detail(n, "fm/fix", at="ci") for n in (2, 3)}
+        self.release = threading.Event()
+        self.running, self.peak = 0, 0
+
+    def detail(self, rid):
+        with self.lock:
+            self.running += 1
+            self.peak = max(self.peak, self.running)
+        self.release.wait(5)
+        with self.lock:
+            self.running -= 1
+        return super().detail(rid)
+
+
+class CardReadTests(unittest.TestCase):
+    def test_reopening_cards_while_a_read_is_slow_starts_no_second_read(self):
+        nm, posted = SlowCards(), []
+        watch = RunsWatch(RunsSettings([API], False), nm, None, lambda *item: posted.append(item))
+        for _ in range(10):
+            watch._watch_card(run_id(2))
+            watch._watch_card(None)
+        watch._watch_card(run_id(3))
+        time.sleep(0.1)
+        nm.release.set()
+        end = time.monotonic() + 3
+        while run_id(3) not in [item[1] for item in posted] and time.monotonic() < end:
+            time.sleep(0.01)
+        # the card left open is read once the slow one ends
+        self.assertEqual(([item[1] for item in posted], nm.peak), ([run_id(2), run_id(3)], 1))
+
+
 class HeldGateTests(unittest.TestCase):
     """The gate held, as by a quota-axi that stalls."""
 

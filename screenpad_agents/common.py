@@ -144,6 +144,33 @@ def in_background(target, *args):
     threading.Thread(target=target, args=args, daemon=True).start()
 
 
+class OneAtATime:
+    """A tap's read, in the background but never two at once: what is asked
+    for during a read is read when it ends, the latest only (None: nothing).
+    A thread for each tap would let repeated taps pile up processes."""
+
+    def __init__(self, read):
+        self._read, self._wanted, self._busy = read, None, False
+        self._lock = threading.Lock()
+
+    def ask(self, what):
+        with self._lock:
+            self._wanted = what
+            if self._busy or what is None:
+                return
+            self._busy = True
+        in_background(self._drain)
+
+    def _drain(self):
+        while True:
+            with self._lock:
+                what, self._wanted = self._wanted, None
+                if what is None:
+                    self._busy = False
+                    return
+            self._read(what)
+
+
 def why(error, expected):
     """What to show and log for an error a worker caught: an expected one
     says why itself; any other is a bug, named by its type."""

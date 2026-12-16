@@ -23,7 +23,8 @@ copies to look in when Herdr's agents or firstmate's tasks change.
 The calls of the scan and of the open card's periodic reread take the
 heavy-read gate (common.heavy_read), one at a time.
 What a tap asks for (a card's first read, Open PR, Watch) takes no gate and
-runs in a thread of its own, so it never waits behind a scan.
+runs in a thread of its own, so it never waits behind a scan. Each machine's
+cards are read one at a time (common.OneAtATime).
 
 It also opens a run's pull request, on Open PR on the run's card: the URL
 no-mistakes gave (runs.View.pr_url), with the desktop's URL handler in a
@@ -47,7 +48,7 @@ import time
 
 from . import desktop
 from . import runs as model
-from .common import RUN_PLACEHOLDER, heavy_read, in_background, why
+from .common import RUN_PLACEHOLDER, OneAtATime, heavy_read, in_background, why
 from .nomistakes import RUN_ID, NoMistakesError
 from .runcard import BACK, FOCUS, PR, WATCH
 from .runscan import UNGATED, read
@@ -86,6 +87,8 @@ class RunsWatch:
         can = {n for n, r in self.remotes.items() if r.can_watch}
         self.board = model.Runs(bool(settings.watch), list(self.remotes), can)
         self._jobs: queue.Queue = queue.Queue()
+        self._card_reads = {name: OneAtATime(r._read_card) for name, r in self.remotes.items()}
+        self._card_reads[None] = OneAtATime(self._read_card)  # None: this machine
         self._places = None
         self._showing = False
 
@@ -208,8 +211,8 @@ class RunsWatch:
         self._jobs.put(("watch", run_id if run_id and machine is None else None))
         for name, remote in self.remotes.items():
             remote.watch(run_id if run_id and machine == name else None)
-        if run_id:
-            in_background((self.remotes[machine] if machine else self)._read_card, run_id)
+        for name, reads in self._card_reads.items():
+            reads.ask(run_id if run_id and machine == name else None)
 
     def result(self, what, *rest):
         """Take one of the thread's results in; True: the page changed."""
