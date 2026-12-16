@@ -18,7 +18,7 @@ import subprocess
 import time
 
 from . import desktop
-from .common import USAGE_TIMEOUT, why
+from .common import USAGE_TIMEOUT, heavy_read, why
 from .config import COMMAND_PLACEHOLDER
 from .usage import UsageError, parse
 
@@ -64,9 +64,10 @@ class UsageWatch:
         env = {k: v for k, v in os.environ.items() if not k.startswith("FM_")}
         argv = list(self.settings.command) + ["--json"]
         try:
-            done = self._run(
-                argv, text=True, timeout=USAGE_TIMEOUT, env=env, stdin=subprocess.DEVNULL, capture_output=True
-            )
+            with heavy_read:  # quota-axi is a Node program of 55 MB: common.heavy_read
+                done = self._run(
+                    argv, text=True, timeout=USAGE_TIMEOUT, env=env, stdin=subprocess.DEVNULL, capture_output=True
+                )
         except OSError as e:
             raise UsageError("%s: %s" % (argv[0], e.strerror))
         except subprocess.TimeoutExpired:

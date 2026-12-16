@@ -34,6 +34,7 @@ the only things written into firstmate (note()). docs/agents.md has the
 rest.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -48,6 +49,7 @@ from .common import (
     INBOX_TIMEOUT,
     LAVISH_TIMEOUT,
     TASK_PLACEHOLDER,
+    heavy_read,
     pr_url,
 )
 from .desktop import OPENER, SCOPE, DesktopError, launch, open_url
@@ -209,7 +211,9 @@ class Firstmate:
 
     def read(self):
         """The Bearings now; FirstmateError when the reader fails."""
-        done = self._call([self.bearings, "--json", "--fields", self.fields], "firstmate's reader", self.timeout)
+        done = self._call(
+            [self.bearings, "--json", "--fields", self.fields], "firstmate's reader", self.timeout, heavy=True
+        )
         try:
             model = json.loads(done.stdout)
         except ValueError:
@@ -229,7 +233,7 @@ class Firstmate:
         """The URL of firstmate's decisions board when Lavish has it open,
         None when it has not; FirstmateError when either cannot say."""
         path = self._board_path()
-        listing = self._call(self.lavish, "lavish-axi", LAVISH_TIMEOUT, home=False)
+        listing = self._call(self.lavish, "lavish-axi", LAVISH_TIMEOUT, home=False, heavy=True)
         return listed_url(listing.stdout or "", os.path.realpath(path))
 
     def board_age(self):
@@ -355,15 +359,20 @@ class Firstmate:
             raise FirstmateError("firstmate has no bin/fm-inbox.sh")
         return self.inbox
 
-    def _call(self, argv, what, timeout, home=True):
+    def _call(self, argv, what, timeout, home=True, heavy=False):
         """Run one of firstmate's commands with FM_HOME (or, home False,
         another program without it), and none of the other FM_* variables of
-        this environment."""
+        this environment. A heavy read (the reader, lavish-axi) waits its turn
+        among the app's heavy reads (common.heavy_read); the commands that act
+        (interrupt, notes) never wait."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("FM_")}
         if home:
             env["FM_HOME"] = self.home
         try:
-            done = self._run(argv, text=True, timeout=timeout, env=env, stdin=subprocess.DEVNULL, capture_output=True)
+            with heavy_read if heavy else contextlib.nullcontext():
+                done = self._run(
+                    argv, text=True, timeout=timeout, env=env, stdin=subprocess.DEVNULL, capture_output=True
+                )
         except OSError as e:
             raise FirstmateError("%s: %s" % (argv[0], e.strerror))
         except subprocess.TimeoutExpired:

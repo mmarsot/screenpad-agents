@@ -6,6 +6,7 @@ library's (screenpad_app), as for any app.
 
 import os
 import re
+import threading
 
 import screenpad_app
 
@@ -54,6 +55,16 @@ RUNS_POLL_RANGE = (10.0, 300.0)
 RUNS_IDLE = 120.0
 RUNS_IDLE_RANGE = (30.0, 3600.0)
 NO_MISTAKES_TIMEOUT = 15.0
+# The user unit caps the app's memory (MemoryMax in systemd/screenpad-agents.service)
+# and everything it starts counts against it. Measured: the program itself is
+# about 25 MB, one no-mistakes call 20 MB, firstmate's reader 60 MB (its tree
+# peak), lavish-axi 40 MB and quota-axi 55 MB, but all of them at once (as on
+# every start, and when a run is active) peaked at 133 MB. So the heavy reads
+# (no-mistakes on this machine, gh, quota-axi, firstmate's reader and
+# lavish-axi) share this gate and run one at a time; a cheap one (Herdr, ssh)
+# and the acting commands (interrupt, notes, opening something) do not wait.
+HEAVY_READS = 1
+heavy_read = threading.BoundedSemaphore(HEAVY_READS)
 # A pull request's state is asked of the forge (forge.py) with a call this long.
 FORGE_TIMEOUT = 10.0
 # A remote machine's Runs page is read over ssh (ssh.py): connecting gives
