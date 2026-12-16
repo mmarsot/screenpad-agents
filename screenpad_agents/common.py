@@ -6,6 +6,7 @@ library's (screenpad_app), as for any app.
 
 import os
 import re
+import threading
 
 import screenpad_app
 
@@ -54,6 +55,16 @@ RUNS_POLL_RANGE = (10.0, 300.0)
 RUNS_IDLE = 120.0
 RUNS_IDLE_RANGE = (30.0, 3600.0)
 NO_MISTAKES_TIMEOUT = 15.0
+# The user unit caps the app's memory (MemoryMax in systemd/screenpad-agents.service)
+# and everything it starts counts against it. Measured: the program itself is
+# about 25 MB, one no-mistakes call 20 MB, firstmate's reader 60 MB (its tree
+# peak), lavish-axi 40 MB and quota-axi 55 MB, but all of them at once (as on
+# every start, and when a run is active) peaked at 133 MB. So the background
+# reads (the Runs page's no-mistakes on this machine, gh, quota-axi and
+# firstmate's periodic reader) take this gate and run one at a time. What a tap
+# runs never takes it, nor do the cheap reads (Herdr, ssh); a tap's reread of
+# firstmate still follows a read its thread is already running.
+heavy_read = threading.Lock()
 # A pull request's state is asked of the forge (forge.py) with a call this long.
 FORGE_TIMEOUT = 10.0
 # A remote machine's Runs page is read over ssh (ssh.py): connecting gives
@@ -125,6 +136,39 @@ class AgentsError(Exception):
 
 class ConfigError(AgentsError):
     pass
+
+
+def in_background(target, *args):
+    """Run what a tap asked for in a thread of its own, so it never queues
+    behind a background read in the thread that would otherwise run it."""
+    threading.Thread(target=target, args=args, daemon=True).start()
+
+
+class OneAtATime:
+    """A tap's read, in the background but never two at once: what is asked
+    for during a read is read when it ends, the latest only (None: nothing).
+    A thread for each tap would let repeated taps pile up processes."""
+
+    def __init__(self, read):
+        self._read, self._wanted, self._busy = read, None, False
+        self._lock = threading.Lock()
+
+    def ask(self, what):
+        with self._lock:
+            self._wanted = what
+            if self._busy or what is None:
+                return
+            self._busy = True
+        in_background(self._drain)
+
+    def _drain(self):
+        while True:
+            with self._lock:
+                what, self._wanted = self._wanted, None
+                if what is None:
+                    self._busy = False
+                    return
+            self._read(what)
 
 
 def why(error, expected):

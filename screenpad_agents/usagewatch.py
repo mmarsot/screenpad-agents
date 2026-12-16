@@ -18,7 +18,7 @@ import subprocess
 import time
 
 from . import desktop
-from .common import USAGE_TIMEOUT, why
+from .common import USAGE_TIMEOUT, heavy_read, in_background, why
 from .config import COMMAND_PLACEHOLDER
 from .usage import UsageError, parse
 
@@ -50,8 +50,6 @@ class UsageWatch:
                 showing = job[1]
                 # Back on the bar: read when a poll has passed since the last.
                 due = 0.0 if showing and last is None else (last or 0.0) + self.settings.poll
-            elif job[0] == "open":
-                self._open()
             if not showing or self.clock() < due:
                 continue
             self._read()
@@ -64,9 +62,10 @@ class UsageWatch:
         env = {k: v for k, v in os.environ.items() if not k.startswith("FM_")}
         argv = list(self.settings.command) + ["--json"]
         try:
-            done = self._run(
-                argv, text=True, timeout=USAGE_TIMEOUT, env=env, stdin=subprocess.DEVNULL, capture_output=True
-            )
+            with heavy_read:  # quota-axi is a Node program of 55 MB: common.heavy_read
+                done = self._run(
+                    argv, text=True, timeout=USAGE_TIMEOUT, env=env, stdin=subprocess.DEVNULL, capture_output=True
+                )
         except OSError as e:
             raise UsageError("%s: %s" % (argv[0], e.strerror))
         except subprocess.TimeoutExpired:
@@ -110,7 +109,7 @@ class UsageWatch:
 
     def open_view(self):
         """Details: the viewer in a terminal window."""
-        self._jobs.put(("open",))
+        in_background(self._open)
 
     def stop(self):
         self._jobs.put(None)

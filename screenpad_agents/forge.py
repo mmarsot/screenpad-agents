@@ -32,7 +32,7 @@ import subprocess
 import threading
 import time
 
-from .common import FORGE, FORGE_TIMEOUT, pr_url
+from .common import FORGE, FORGE_TIMEOUT, heavy_read, pr_url
 
 # What the forge says of a pull request that is over.
 SETTLED = ("MERGED", "CLOSED")
@@ -160,7 +160,8 @@ class Forge:
         """The JSON gh prints for argv; ForgeDown when it cannot run or is
         too slow, ForgeError when it fails or prints none."""
         try:
-            done = self._run(argv, capture_output=True, text=True, timeout=self.timeout, stdin=subprocess.DEVNULL)
+            with heavy_read:  # common.heavy_read
+                done = self._run(argv, capture_output=True, text=True, timeout=self.timeout, stdin=subprocess.DEVNULL)
         except OSError as e:
             raise ForgeDown("%s: %s" % (self.command[0], e.strerror))
         except subprocess.TimeoutExpired:
